@@ -15,6 +15,7 @@
   "permissions": [
     "bookmarks",
     "favicon",
+    "history",
     "storage"
   ],
   "host_permissions": [

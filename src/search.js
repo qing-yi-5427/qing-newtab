@@ -104,7 +104,12 @@ export function initSearch(initialSettings = DEFAULT_SETTINGS) {
       hideLocalResults();
       return;
     }
-    const typeLabels = { shortcut: '快捷方式', bookmark: '书签', browser: '浏览器' };
+    const typeLabels = {
+      shortcut: '快捷方式',
+      bookmark: '书签',
+      history: '历史记录',
+      browser: '浏览器',
+    };
     results.forEach((item, index) => {
       const button = document.createElement('button');
       button.type = 'button';

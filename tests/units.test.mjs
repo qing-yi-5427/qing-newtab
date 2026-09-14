@@ -57,7 +57,7 @@ import {
 } from '../src/bookmarks.js';
 import { importLocalBookmarks, isLocalNetworkUrl, parseITabBackup } from '../src/itab-import.js';
 import { WEB_CHAT_PROVIDERS, webChatProvider } from '../src/web-chat.js';
-import { rankLocalItems } from '../src/local-search.js';
+import { historyItems, rankLocalItems } from '../src/local-search.js';
 
 // ---------------------------------------------------------------------------
 // favicon.js
@@ -223,6 +223,29 @@ test('local search ranks exact shortcut names before bookmark URL matches', () =
   ], 'github');
   assert.equal(results[0].label, 'GitHub');
   assert.equal(results[1].type, 'bookmark');
+});
+
+test('history search items expose a readable site detail and preserve the destination', () => {
+  assert.deepEqual(historyItems([
+    { title: '项目文档', url: 'https://www.docs.example.com/project', lastVisitTime: 123 },
+    { title: '', url: 'edge://settings/privacy' },
+    { title: '无地址' },
+  ]), [
+    {
+      type: 'history',
+      label: '项目文档',
+      detail: 'docs.example.com',
+      url: 'https://www.docs.example.com/project',
+      lastVisitTime: 123,
+    },
+    {
+      type: 'history',
+      label: 'edge://settings/privacy',
+      detail: 'settings',
+      url: 'edge://settings/privacy',
+      lastVisitTime: undefined,
+    },
+  ]);
 });
 
 test('normalizeShortcutUrl accepts web URLs and rejects executable schemes', () => {

@@ -1,4 +1,4 @@
-/** Unified in-page index for shortcuts, bookmarks and browser tools. */
+/** Unified in-page search for shortcuts, bookmarks, history and browser tools. */
 
 import * as storage from './storage.js';
 import { BROWSER_PAGES } from './browser-pages.js';
@@ -45,6 +45,24 @@ function bookmarkItems(nodes, path = []) {
   return result;
 }
 
+function historyDetail(url) {
+  try {
+    return new URL(url).hostname.replace(/^www\./, '') || '历史记录';
+  } catch {
+    return '历史记录';
+  }
+}
+
+export function historyItems(items) {
+  return (items || []).filter((item) => item?.url).map((item) => ({
+    type: 'history',
+    label: item.title || item.url,
+    detail: historyDetail(item.url),
+    url: item.url,
+    lastVisitTime: item.lastVisitTime,
+  }));
+}
+
 export function rankLocalItems(items, query, limit = 8) {
   const needle = clean(query);
   if (!needle) return [];
@@ -85,13 +103,49 @@ async function buildIndex() {
   return [...shortcuts, ...bookmarks, ...browserPages];
 }
 
+async function searchHistory(query) {
+  if (typeof chrome === 'undefined' || !chrome.history?.search) return [];
+  try {
+    const items = await chrome.history.search({
+      text: String(query || '').trim(),
+      startTime: 0,
+      maxResults: 100,
+    });
+    return historyItems(items);
+  } catch {
+    return [];
+  }
+}
+
+function uniqueResults(items, limit) {
+  const result = [];
+  const urls = new Set();
+  for (const item of items) {
+    const url = clean(item.url);
+    if (url && urls.has(url)) continue;
+    if (url) urls.add(url);
+    result.push(item);
+    if (result.length >= limit) break;
+  }
+  return result;
+}
+
 export function invalidateLocalSearch() {
   indexPromise = null;
 }
 
 export async function searchLocalItems(query, limit = 8) {
   if (!indexPromise) indexPromise = buildIndex();
-  return rankLocalItems(await indexPromise, query, limit);
+  const [localItems, visitedItems] = await Promise.all([
+    indexPromise,
+    searchHistory(query),
+  ]);
+  const ranked = rankLocalItems(
+    [...localItems, ...visitedItems],
+    query,
+    localItems.length + visitedItems.length
+  );
+  return uniqueResults(ranked, limit);
 }
 
 export function initLocalSearchInvalidation() {

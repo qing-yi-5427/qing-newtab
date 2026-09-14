@@ -26,6 +26,7 @@ test('local suggestions do not take over Enter until the user selects one', asyn
     chrome: globalThis.chrome,
   };
   const values = new Map();
+  const historyQueries = [];
   globalThis.window = dom.window;
   globalThis.document = dom.window.document;
   globalThis.localStorage = dom.window.localStorage;
@@ -51,6 +52,17 @@ test('local suggestions do not take over Enter until the user selects one', asyn
         ] }] }];
       },
     },
+    history: {
+      async search(query) {
+        historyQueries.push(query);
+        return query.text === '项目文档' ? [{
+          id: 'history-1',
+          title: '项目文档',
+          url: 'https://docs.example.com/project',
+          lastVisitTime: 123,
+        }] : [];
+      },
+    },
   };
 
   try {
@@ -72,6 +84,21 @@ test('local suggestions do not take over Enter until the user selects one', asyn
     }));
     assert.equal(result.classList.contains('active'), true);
     assert.equal(input.getAttribute('aria-activedescendant'), result.id);
+
+    input.value = '项目文档';
+    input.dispatchEvent(new dom.window.Event('input', { bubbles: true }));
+    await wait(100);
+
+    const historyResult = document.querySelector('.local-result');
+    assert.ok(historyResult);
+    assert.equal(historyResult.querySelector('strong').textContent, '项目文档');
+    assert.equal(historyResult.querySelector('small').textContent, 'docs.example.com');
+    assert.equal(historyResult.querySelector('.local-result-type').textContent, '历史记录');
+    assert.deepEqual(historyQueries.at(-1), {
+      text: '项目文档',
+      startTime: 0,
+      maxResults: 100,
+    });
   } finally {
     dom.window.close();
     for (const [key, value] of Object.entries(previous)) {
