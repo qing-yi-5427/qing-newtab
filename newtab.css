@@ -389,7 +389,7 @@ body {
 #tab-shortcuts {
   width: 100%; overflow-x: auto; overflow-y: hidden; padding: 2px 2px 7px;
   scrollbar-width: thin; scrollbar-color: var(--border-search) transparent;
-  scroll-snap-type: x mandatory; scroll-padding-inline: 4px;
+  scroll-snap-type: x mandatory; scroll-padding-inline: 2px;
   overscroll-behavior-inline: contain;
 }
 #tab-shortcuts::-webkit-scrollbar { height: 4px; }
@@ -404,7 +404,7 @@ body {
 #tab-shortcuts.has-overflow #shortcuts-grid { justify-content: start; }
 .shortcut-item {
   grid-column: auto; grid-row: auto; width: var(--cell); height: var(--cell);
-  justify-self: center; scroll-snap-align: start; scroll-snap-stop: always;
+  justify-self: center; scroll-snap-align: none;
 }
 #shortcuts-grid.empty::after { width: 100%; text-align: center; }
 
@@ -601,7 +601,7 @@ body {
 #bookmark-editor-cancel { background: rgba(128, 128, 128, 0.22); color: var(--modal-text); }
 #bookmark-editor-save { background: var(--btn-primary); color: #fff; }
 
-.shortcut-editor-modal { width: min(92vw, 420px); }
+.shortcut-editor-modal { width: min(92vw, 420px); max-height: calc(100vh - 32px); overflow-y: auto; }
 .shortcut-editor-modal .hidden { display: none; }
 .shortcut-editor-icon {
   width: 80px; height: 80px; margin: 2px auto 6px; padding: 0;
@@ -1550,3 +1550,31 @@ body.clock-hidden #content { padding-top: clamp(20px, 3vh, 30px); }
 .settings-modal .settings-header { cursor: grab; touch-action: none; user-select: none; }
 .settings-modal.is-positioned { position: fixed; margin: 0; animation: none; }
 .settings-modal.is-dragging .settings-header { cursor: grabbing; }
+
+/* Only page boundaries snap; incomplete rows keep their visual centering. */
+#shortcuts-grid > .page-start { scroll-snap-align: start; scroll-snap-stop: always; }
+
+.shortcut-icon-actions, .shortcut-icon-search-row { display: flex; gap: 8px; justify-content: center; margin: 10px 0; }
+.shortcut-icon-actions button, .shortcut-icon-search-row button { border: 1px solid var(--modal-border); border-radius: 8px; padding: 7px 10px; background: transparent; color: var(--modal-text); cursor: pointer; }
+.shortcut-icon-search-row input { min-width: 0; flex: 1; padding: 8px; border-radius: 8px; border: 1px solid var(--modal-border); background: transparent; color: var(--modal-text); }
+#shortcut-icon-results { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 4px; max-height: 250px; overflow-y: auto; }
+#shortcut-icon-results button { min-width: 0; padding: 8px 4px; border: 1px solid transparent; border-radius: 9px; background: transparent; color: var(--modal-text); cursor: pointer; }
+#shortcut-icon-results button:hover, #shortcut-icon-results button:focus-visible { border-color: var(--accent); }
+#shortcut-icon-results img { width: 28px; height: 28px; display: block; margin: 0 auto 4px; }
+#shortcut-icon-results span { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 10px; }
+#shortcut-icon-status, .shortcut-icon-credit { margin: 8px 0; font-size: 11px; line-height: 1.5; color: var(--text-secondary); }
+.shortcut-icon-credit a { color: inherit; }
+
+#shortcut-icon-categories { display: flex; flex-wrap: wrap; gap: 4px; margin: 12px 0; }
+#shortcut-icon-categories button { padding: 5px 8px; border: 1px solid transparent; border-radius: 6px; background: transparent; color: var(--text-secondary); font: inherit; font-size: 12px; cursor: pointer; }
+#shortcut-icon-categories button[aria-pressed="true"], #shortcut-icon-results button:hover { background: rgba(128,128,128,.15); color: var(--modal-text); }
+:root[data-theme="light"] #shortcut-icon-results img,
+:root[data-theme="light"] #shortcut-editor-icon-preview.transparent-icon { filter: invert(1); }
+.shortcut-icon.transparent-icon { background: transparent; border-color: transparent; box-shadow: none; }
+.shortcut-editor-icon:has(.transparent-icon) { background: transparent; }
+
+.transparent-icon img, .transparent-icon svg { border-radius: 0; }
+@media (prefers-color-scheme: light) {
+  :root:not([data-theme]) #shortcut-icon-results img,
+  :root:not([data-theme]) #shortcut-editor-icon-preview.transparent-icon { filter: invert(1); }
+}

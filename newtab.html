@@ -144,7 +144,7 @@
 <button id="settings-tab-home" type="button" role="tab" aria-controls="settings-panel-home" aria-selected="false" tabindex="-1" data-settings-tab="home">首页与书签</button>
 <button id="settings-tab-search" type="button" role="tab" aria-controls="settings-panel-search" aria-selected="false" tabindex="-1" data-settings-tab="search">搜索与对话</button>
 <button id="settings-tab-data" type="button" role="tab" aria-controls="settings-panel-data" aria-selected="false" tabindex="-1" data-settings-tab="data">数据管理</button></nav>
-      <div class="settings-panels"><section id="settings-panel-shortcuts" class="settings-panel" role="tabpanel" aria-labelledby="settings-tab-shortcuts"><h4>快捷方式</h4><p class="settings-description">拖动滑块可直接预览首页效果。图标与未排满的末行始终居中。</p>
+      <div class="settings-panels"><section id="settings-panel-shortcuts" class="settings-panel" role="tabpanel" aria-labelledby="settings-tab-shortcuts"><h4>快捷方式</h4>
   <div class="shortcut-preview" aria-label="快捷方式布局预览"><div id="settings-shortcut-preview" aria-hidden="true"></div><span id="settings-preview-caption"></span></div>
   <div class="settings-card"><div class="pref-row">
           <span class="pref-label">快捷方式布局</span>
@@ -184,7 +184,7 @@
         </label><label class="pref-row range-row" for="shortcut-top">
           <span class="pref-label">快捷方式上下位置 <output id="shortcut-top-value">23px</output></span>
           <input id="shortcut-top" type="range" min="0" max="400" step="1" aria-describedby="shortcut-top-note">
-          <small id="shortcut-top-note" class="settings-note">数值越大，整块图标区域越靠下。</small>
+
         </label><label class="pref-row range-row" for="shortcut-icon-size">
           <span class="pref-label">图标大小 <output id="shortcut-icon-size-value">48</output></span>
           <input id="shortcut-icon-size" type="range" min="20" max="120" step="2">
@@ -196,7 +196,7 @@
             <button type="button" class="seg-btn pref-icon-btn" data-icon-mode="favicon" role="radio" aria-checked="true">网站图标</button>
           </div>
         </div></div>
-  <p class="settings-note">预览为缩略示意。超出每屏数量可横向滚动；窗口较窄时会自动减少每行数量。</p></section><section id="settings-panel-appearance" class="settings-panel hidden" role="tabpanel" aria-labelledby="settings-tab-appearance"><h4>外观</h4><p class="settings-description">选择页面主题与背景，让新标签页更适合你的阅读习惯。</p>
+  </section><section id="settings-panel-appearance" class="settings-panel hidden" role="tabpanel" aria-labelledby="settings-tab-appearance"><h4>外观</h4>
   <div class="settings-card"><div class="pref-row">
           <span class="pref-label" id="pref-theme-label">主题</span>
           <div class="segmented" role="radiogroup" aria-labelledby="pref-theme-label">
@@ -228,7 +228,7 @@
         </label><label class="pref-row range-row" for="glass-blur">
           <span class="pref-label">面板清晰度 <output id="glass-blur-value">10</output></span>
           <input id="glass-blur" type="range" min="0" max="30" step="1">
-        </label></div></section><section id="settings-panel-home" class="settings-panel hidden" role="tabpanel" aria-labelledby="settings-tab-home"><h4>首页与书签</h4><p class="settings-description">决定首页显示哪些内容，以及书签区域的大小。</p>
+        </label></div></section><section id="settings-panel-home" class="settings-panel hidden" role="tabpanel" aria-labelledby="settings-tab-home"><h4>首页与书签</h4>
   <div class="settings-card"><div class="pref-row">
           <span class="pref-label">首页显示</span>
           <div class="pref-checks">
@@ -258,7 +258,7 @@
         </label><label class="pref-row range-row" for="bookmark-scale">
           <span class="pref-label">书签整体大小 <output id="bookmark-scale-value">100%</output></span>
           <input id="bookmark-scale" type="range" min="50" max="200" step="5">
-        </label></div></section><section id="settings-panel-search" class="settings-panel hidden" role="tabpanel" aria-labelledby="settings-tab-search"><h4>搜索与对话</h4><p class="settings-description">搜索引擎和对话服务独立设置。接口密钥仅保存在本机。</p>
+        </label></div></section><section id="settings-panel-search" class="settings-panel hidden" role="tabpanel" aria-labelledby="settings-tab-search"><h4>搜索与对话</h4>
   <div class="settings-card"><h5>搜索</h5><div class="pref-row">
           <label class="pref-label" id="pref-engine-label" for="engine-select">搜索引擎</label>
           <select id="engine-select" class="pref-select" aria-labelledby="pref-engine-label">
@@ -296,11 +296,11 @@
             <span>备用网页地址（可选）</span>
             <input id="llm-web-url" class="pref-input" type="url" placeholder="https://example.com/">
           </label>
-          <p class="settings-note">支持兼容 OpenAI 对话接口的服务。密钥仅保存在浏览器本地。</p>
-        </div><p id="llm-web-note" class="settings-note">发送时会打开所选网站，并自动提交输入内容；需要先在该网站登录。</p></div></section><section id="settings-panel-data" class="settings-panel hidden" role="tabpanel" aria-labelledby="settings-tab-data"><h4>数据管理</h4><p class="settings-description">备份、同步与恢复。这里的操作立即生效；如有未保存的修改，请先保存或取消。</p>
+          <p class="settings-note">支持 OpenAI 兼容接口。</p>
+        </div><p id="llm-web-note" class="settings-note">发送时会打开所选网站，并自动提交输入内容；需要先在该网站登录。</p></div></section><section id="settings-panel-data" class="settings-panel hidden" role="tabpanel" aria-labelledby="settings-tab-data"><h4>数据管理</h4>
   <div class="settings-card"><h5>浏览器同步</h5><button id="settings-sync" class="secondary-btn" type="button" aria-pressed="false">开启浏览器同步</button><p class="settings-note">同步普通设置和快捷方式（包含其中的内网网址）。密钥、自定义壁纸和本地图标图片不会同步。</p></div>
-  <div class="settings-card"><h5>备份与恢复</h5><div class="data-actions"><button id="settings-export" class="secondary-btn" type="button">导出设置</button><button id="settings-import" class="secondary-btn" type="button">导入设置</button><button id="settings-restore-snapshot" class="secondary-btn" type="button">恢复上一次变更</button><input id="settings-import-file" type="file" hidden=""></div><p class="settings-note">导入备份会替换当前配置；自动快照可以恢复最近一次快捷方式变更。</p></div>
-  <div class="settings-card"><h5>本地缓存</h5><button id="settings-clear-cache" class="secondary-btn" type="button">清理缓存</button><p class="settings-note">清理网站图标和每日壁纸缓存，保留你的配置。</p></div><p id="data-status" class="data-status" role="status" aria-live="polite"></p></section></div>
+  <div class="settings-card"><h5>备份与恢复</h5><div class="data-actions"><button id="settings-export" class="secondary-btn" type="button">导出设置</button><button id="settings-import" class="secondary-btn" type="button">导入设置</button><button id="settings-restore-snapshot" class="secondary-btn" type="button">恢复上一次变更</button><input id="settings-import-file" type="file" hidden=""></div><p class="settings-note">导入将替换当前配置。</p></div>
+  <div class="settings-card"><h5>本地缓存</h5><button id="settings-clear-cache" class="secondary-btn" type="button">清理缓存</button><p class="settings-note">保留设置，仅清理图片缓存。</p></div><p id="data-status" class="data-status" role="status" aria-live="polite"></p></section></div>
     </div>
     <footer class="settings-footer"><p id="settings-save-status" role="status" aria-live="polite">修改后点击保存，取消不保留更改。</p><div class="settings-footer-actions"><button id="settings-cancel" class="secondary-btn" type="button">取消</button><button id="settings-done" type="button">保存并关闭</button></div></footer>
   </div>
@@ -329,8 +329,22 @@
 
       <button id="shortcut-editor-icon" class="shortcut-editor-icon" type="button" title="选择自定义图标">
         <span id="shortcut-editor-icon-preview" aria-hidden="true"></span>
-        <span class="shortcut-editor-icon-hint">更换图标</span>
+        <span class="shortcut-editor-icon-hint">上传图片</span>
       </button>
+      <div class="shortcut-icon-actions">
+        <button id="shortcut-icon-generate" type="button">生成图标</button>
+        <button id="shortcut-icon-browse" type="button">选择图标</button>
+      </div>
+      <div id="shortcut-icon-library" class="hidden">
+        <div id="shortcut-icon-categories" role="group" aria-label="图标分类"></div>
+        <div class="shortcut-icon-search-row">
+          <input id="shortcut-icon-query" aria-label="搜索开源图标" placeholder="搜索图标" maxlength="80">
+          <button id="shortcut-icon-search" type="button">搜索</button>
+        </div>
+        <p id="shortcut-icon-status" role="status"></p>
+        <div id="shortcut-icon-results"></div>
+        <p class="shortcut-icon-credit"><a href="https://lucide.dev/icons/" target="_blank" rel="noopener noreferrer">Lucide</a></p>
+      </div>
       <button id="shortcut-editor-icon-reset" class="text-button hidden" type="button">恢复网站图标</button>
 
       <label class="editor-field">

@@ -1,13 +1,16 @@
 {
   "name": "qing-newtab",
-  "version": "1.14.0",
+  "version": "1.15.0",
   "private": true,
   "type": "module",
   "description": "简洁、轻量的 Edge 新标签页扩展。",
   "scripts": {
     "build": "node build.mjs",
     "test": "node --test tests/*.test.mjs",
-    "check": "npm run build && npm run test"
+    "check": "npm run build && npm run test",
+    "test:browser:shortcuts": "npm run build && node tests/browser/shortcuts.mjs",
+    "test:browser:folders": "npm run build && node tests/browser/shortcut-folders.mjs",
+    "test:browser:icons": "npm run build && node tests/browser/shortcut-icons.mjs"
   },
   "devDependencies": {
     "esbuild": "^0.21.5",

@@ -142,38 +142,71 @@ async function markDataUpdated() {
   return updatedAt;
 }
 
-async function recordShortcutSnapshot(shortcuts, reason = 'change') {
+/** Storage backends may reorder object keys; array order remains significant. */
+export function sameShortcutTree(left, right) {
+  const canonical = value => {
+    if (Array.isArray(value)) return value.map(canonical);
+    if (value && typeof value === 'object') {
+      return Object.fromEntries(Object.keys(value).sort().map(key => [key, canonical(value[key])]));
+    }
+    return value;
+  };
+  return JSON.stringify(canonical(left)) === JSON.stringify(canonical(right));
+}
+
+async function recordShortcutSnapshot(shortcuts, reason = 'change', owner) {
   if (!Array.isArray(shortcuts)) return;
   const snapshots = await rawGet(KEYS.shortcutSnapshots, []);
   const next = Array.isArray(snapshots) ? snapshots.slice(-(SNAPSHOT_LIMIT - 1)) : [];
   const latest = next.at(-1)?.shortcuts;
-  if (latest && JSON.stringify(latest) === JSON.stringify(shortcuts)) return;
-  next.push({ createdAt: Date.now(), reason, shortcuts });
+  if (latest && sameShortcutTree(latest, shortcuts)) return;
+  next.push({ createdAt: Date.now(), reason, shortcuts, ...(owner ? { owner } : {}) });
   await rawSet(KEYS.shortcutSnapshots, next);
 }
 
 /** @param {Array} list */
-export async function saveShortcuts(list, { snapshot = true, reason = 'change' } = {}) {
-  const current = await rawGet(KEYS.shortcuts, null);
-  if (snapshot && Array.isArray(current) && JSON.stringify(current) !== JSON.stringify(list)) {
-    await recordShortcutSnapshot(current, reason);
+export async function saveShortcuts(list, { snapshot = true, reason = 'change', expected, owner } = {}) {
+  const write = async () => {
+    // Include the visible defaults in both conflict checks and the first undo.
+    const current = await getShortcuts();
+    if (expected !== undefined && !sameShortcutTree(current, expected)) {
+      throw new Error('快捷方式已在其他操作中变更，请关闭编辑器后重新打开再试。');
+    }
+    if (snapshot && !sameShortcutTree(current, list)) {
+      await recordShortcutSnapshot(current, reason, owner);
+    }
+    await rawSet(KEYS.shortcuts, list);
+    await markDataUpdated();
+    scheduleSyncWrite();
+  };
+  if (typeof navigator !== 'undefined' && navigator.locks?.request) {
+    await navigator.locks.request('nt-shortcuts-write', write);
+  } else {
+    await write();
   }
-  await rawSet(KEYS.shortcuts, list);
-  await markDataUpdated();
-  scheduleSyncWrite();
 }
 
 /** Restore and consume the newest automatic shortcut snapshot. */
-export async function restoreLastShortcutSnapshot() {
-  const snapshots = await rawGet(KEYS.shortcutSnapshots, []);
-  if (!Array.isArray(snapshots) || !snapshots.length) return null;
-  const next = snapshots.slice();
-  const latest = next.pop();
-  await rawSet(KEYS.shortcutSnapshots, next);
-  await rawSet(KEYS.shortcuts, latest.shortcuts);
-  await markDataUpdated();
-  scheduleSyncWrite();
-  return latest.shortcuts;
+export async function restoreLastShortcutSnapshot({ expected, owner } = {}) {
+  const write = async () => {
+    const current = await getShortcuts();
+    const snapshots = await rawGet(KEYS.shortcutSnapshots, []);
+    if (!Array.isArray(snapshots) || !snapshots.length) return null;
+    const latest = snapshots.at(-1);
+    if ((expected !== undefined && !sameShortcutTree(current, expected))
+        || (owner !== undefined && latest.owner !== owner)) {
+      throw new Error('快捷方式已被其他操作修改，无法撤销本页的旧操作。');
+    }
+    await rawSet(KEYS.shortcutSnapshots, snapshots.slice(0, -1));
+    await rawSet(KEYS.shortcuts, latest.shortcuts);
+    await markDataUpdated();
+    scheduleSyncWrite();
+    return latest.shortcuts;
+  };
+  if (typeof navigator !== 'undefined' && navigator.locks?.request) {
+    return navigator.locks.request('nt-shortcuts-write', write);
+  }
+  return write();
 }
 
 export async function getShortcutSnapshotCount() {

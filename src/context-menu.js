@@ -7,6 +7,7 @@ import {
   hasUndoableShortcutChange,
   isShortcutManagementActive,
   openShortcutEditor,
+  shortcutTreeForElement,
   undoLastShortcutChange,
 } from './shortcuts.js';
 import { openSettings } from './settings.js';
@@ -18,6 +19,7 @@ import { openBookmarkEditor } from './bookmark-editor.js';
 let menu = null;
 let editButton = null;
 let targetShortcutPath = '';
+let targetShortcutTree = null;
 let insertionFolderIndex = -1;
 let targetBookmark = null;
 
@@ -25,6 +27,7 @@ function closeMenu() {
   if (!menu) return;
   menu.classList.add('hidden');
   targetShortcutPath = '';
+  targetShortcutTree = null;
   insertionFolderIndex = -1;
   targetBookmark = null;
 }
@@ -99,6 +102,7 @@ export function initContextMenu() {
       .forEach((button) => button.classList.add('hidden'));
     bookmarkSeparator.classList.add('hidden');
     targetShortcutPath = shortcut?.dataset.path || '';
+    targetShortcutTree = shortcutTreeForElement(shortcut);
     const pathParts = targetShortcutPath.split('/');
     insertionFolderIndex = pathParts.length > 1 || shortcut?.dataset.kind === 'folder'
       ? Number(pathParts[0])
@@ -117,13 +121,15 @@ export function initContextMenu() {
 
   editButton.addEventListener('click', () => {
     const path = targetShortcutPath;
+    const tree = targetShortcutTree;
     closeMenu();
-    if (path) openShortcutEditor(path);
+    if (path) openShortcutEditor(path, -1, tree);
   });
   addButton.addEventListener('click', () => {
     const parentIndex = insertionFolderIndex;
+    const tree = targetShortcutTree;
     closeMenu();
-    openShortcutEditor(-1, parentIndex);
+    openShortcutEditor(-1, parentIndex, tree);
   });
   finishManagingButton.addEventListener('click', () => {
     closeMenu();

@@ -106,7 +106,7 @@ function publicParentHost(hostname) {
  * @param {number} [size=40] rendered pixel size (viewBox is fixed at 40)
  * @returns {string} SVG markup
  */
-export function letterAvatarSVG(name, size = 40) {
+export function letterAvatarSVG(name, size = 40, { transparent = false } = {}) {
   const ch = (name || '?').trim().charAt(0).toUpperCase() || '?';
   const color = colorFor(name || 'x');
   // Font units belong to the fixed 40x40 viewBox, not the rendered pixel size.
@@ -118,7 +118,7 @@ export function letterAvatarSVG(name, size = 40) {
   return (
     `<svg xmlns="http://www.w3.org/2000/svg" width="${size}" height="${size}" ` +
     `viewBox="0 0 40 40" role="img" aria-hidden="true">` +
-    `<rect width="40" height="40" rx="8" fill="${color}"/>` +
+    (transparent ? '' : `<rect width="40" height="40" rx="8" fill="${color}"/>`) +
     `<text x="20" y="21" font-family="-apple-system,Segoe UI,Roboto,Arial,sans-serif" ` +
     `font-size="${fontSize}" font-weight="700" fill="#ffffff" text-anchor="middle" ` +
     `dominant-baseline="central">${escapeHtml(ch)}</text></svg>`
@@ -191,6 +191,7 @@ export function renderWebsiteIcon(container, {
   container.iconRenderToken = renderToken;
 
   const showLetter = () => {
+    if (container.iconRenderToken !== renderToken) return;
     container.innerHTML = letterAvatarSVG(label || host || '?', size);
   };
   if (iconMode !== 'favicon' || !host) {
@@ -233,6 +234,7 @@ export function renderWebsiteIcon(container, {
   };
 
   const tryNext = () => {
+    if (container.iconRenderToken !== renderToken) return;
     candidateIndex += 1;
     if (candidateIndex >= candidates.length) {
       showLetter();
