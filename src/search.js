@@ -20,8 +20,8 @@ const SWITCH_ID = 'engine-switch';
 const MENU_ID = 'engine-menu';
 
 /** Re-read settings and refresh the in-field engine switch + menu. */
-export async function refreshEngineUI() {
-  const settings = await storage.getSettings();
+export async function refreshEngineUI(settings) {
+  settings ||= await storage.getSettings();
   const btn = document.getElementById(SWITCH_ID);
   const menu = document.getElementById(MENU_ID);
   const eng = SEARCH_ENGINES[settings.searchEngine] || SEARCH_ENGINES.bing;
@@ -138,12 +138,9 @@ export function initSearch(initialSettings = DEFAULT_SETTINGS) {
 
   function scheduleLocalResults(delay = 75) {
     const query = input.value.trim();
-    if (!query) {
-      hideLocalResults();
-      return;
-    }
-    clearTimeout(localSearchTimer);
-    const version = ++searchVersion;
+    hideLocalResults();
+    if (!query) return;
+    const version = searchVersion;
     localSearchTimer = setTimeout(async () => {
       localSearchTimer = null;
       const results = await searchLocalItems(query, 8);
@@ -250,8 +247,8 @@ export function initSearch(initialSettings = DEFAULT_SETTINGS) {
   state.subscribe(async (changedKeys) => {
     if (!changedKeys || changedKeys.some((key) => ['searchEngine', 'customEngineUrl'].includes(key))) {
       activeSettings = await storage.getSettings();
-      refreshEngineUI();
+      refreshEngineUI(activeSettings);
     }
   });
-  refreshEngineUI();
+  refreshEngineUI(activeSettings);
 }

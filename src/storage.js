@@ -10,20 +10,25 @@
  */
 
 import { DEFAULT_SHORTCUTS, DEFAULT_SETTINGS } from './config.js';
+import { mergeCredentialSettings } from './credential-settings.js';
 
 /** Whether the chrome.storage.local backend is available. */
 const hasChrome =
   typeof chrome !== 'undefined' && !!(chrome.storage && chrome.storage.local);
-let settingsCache = null;
 let faviconPruneTimer = null;
 const FAVICON_CACHE_VERSION = 4;
 const SNAPSHOT_LIMIT = 6;
-const SYNC_META_KEY = 'nt_sync_meta';
-const SYNC_SETTINGS_KEY = 'nt_sync_settings';
-const SYNC_SHORTCUT_PREFIX = 'nt_sync_shortcuts_';
-const SYNC_CHUNK_SIZE = 6000;
 const hasSync = hasChrome && !!chrome.storage.sync;
 let syncTimer = null;
+let mutationQueue = Promise.resolve();
+const SYNC_ERROR = 'nt_browser_sync_error';
+
+function withDataLock(write) {
+  if (globalThis.navigator?.locks?.request) return navigator.locks.request('nt-data-write', write);
+  const task = mutationQueue.then(write);
+  mutationQueue = task.catch(() => {});
+  return task;
+}
 
 // ---------------------------------------------------------------------------
 // Low-level get/set
@@ -60,6 +65,23 @@ async function rawSet(key, val) {
   try {
     localStorage.setItem(key, JSON.stringify(val));
   } catch {
+    throw new Error('本地存储不可用或空间不足');
+  }
+}
+
+async function setMany(values) {
+  if (hasChrome) return chrome.storage.local.set(values);
+  // The fallback backend lacks bulk writes. Recover the exact prior strings on failure.
+  const previous = new Map();
+  try {
+    for (const [key, value] of Object.entries(values)) {
+      const old = localStorage.getItem(key);
+      localStorage.setItem(key, JSON.stringify(value));
+      previous.set(key, old);
+    }
+  } catch {
+    for (const key of previous.keys()) localStorage.removeItem(key);
+    for (const [key, old] of previous) if (old !== null) localStorage.setItem(key, old);
     throw new Error('本地存储不可用或空间不足');
   }
 }
@@ -119,6 +141,7 @@ export const KEYS = {
   schemaVersion: 'nt_schema_version',
   shortcutSnapshots: 'nt_shortcut_snapshots',
   dataUpdatedAt: 'nt_data_updated_at',
+  syncError: SYNC_ERROR,
   /** Wallpaper cached by local date string (YYYY-MM-DD). */
   wallpaper: (date) => `nt_wallpaper_${date}`,
   /** Successful favicon source cached by domain. */
@@ -136,32 +159,26 @@ export async function getShortcuts() {
   return DEFAULT_SHORTCUTS.map((s) => ({ ...s, icon: null }));
 }
 
-async function markDataUpdated() {
-  const updatedAt = Date.now();
-  await rawSet(KEYS.dataUpdatedAt, updatedAt);
-  return updatedAt;
-}
-
 /** Storage backends may reorder object keys; array order remains significant. */
 export function sameShortcutTree(left, right) {
   const canonical = value => {
     if (Array.isArray(value)) return value.map(canonical);
     if (value && typeof value === 'object') {
-      return Object.fromEntries(Object.keys(value).sort().map(key => [key, canonical(value[key])]));
+      return Object.fromEntries(Object.keys(value).filter(key => key !== 'syncId' && !(key === 'iconRef' && value.icon?.startsWith?.('data:image/'))).sort().map(key => [key, canonical(value[key])]));
     }
     return value;
   };
   return JSON.stringify(canonical(left)) === JSON.stringify(canonical(right));
 }
 
-async function recordShortcutSnapshot(shortcuts, reason = 'change', owner) {
-  if (!Array.isArray(shortcuts)) return;
+async function snapshotValues(shortcuts, reason = 'change', owner) {
+  if (!Array.isArray(shortcuts)) return {};
   const snapshots = await rawGet(KEYS.shortcutSnapshots, []);
   const next = Array.isArray(snapshots) ? snapshots.slice(-(SNAPSHOT_LIMIT - 1)) : [];
   const latest = next.at(-1)?.shortcuts;
-  if (latest && sameShortcutTree(latest, shortcuts)) return;
+  if (latest && sameShortcutTree(latest, shortcuts)) return {};
   next.push({ createdAt: Date.now(), reason, shortcuts, ...(owner ? { owner } : {}) });
-  await rawSet(KEYS.shortcutSnapshots, next);
+  return { [KEYS.shortcutSnapshots]: next };
 }
 
 /** @param {Array} list */
@@ -172,18 +189,11 @@ export async function saveShortcuts(list, { snapshot = true, reason = 'change', 
     if (expected !== undefined && !sameShortcutTree(current, expected)) {
       throw new Error('快捷方式已在其他操作中变更，请关闭编辑器后重新打开再试。');
     }
-    if (snapshot && !sameShortcutTree(current, list)) {
-      await recordShortcutSnapshot(current, reason, owner);
-    }
-    await rawSet(KEYS.shortcuts, list);
-    await markDataUpdated();
+    const history = snapshot && !sameShortcutTree(current, list) ? await snapshotValues(current, reason, owner) : {};
+    await setMany({ ...history, [KEYS.shortcuts]: list, [KEYS.dataUpdatedAt]: Date.now() });
     scheduleSyncWrite();
   };
-  if (typeof navigator !== 'undefined' && navigator.locks?.request) {
-    await navigator.locks.request('nt-shortcuts-write', write);
-  } else {
-    await write();
-  }
+  await withDataLock(write);
 }
 
 /** Restore and consume the newest automatic shortcut snapshot. */
@@ -197,16 +207,15 @@ export async function restoreLastShortcutSnapshot({ expected, owner } = {}) {
         || (owner !== undefined && latest.owner !== owner)) {
       throw new Error('快捷方式已被其他操作修改，无法撤销本页的旧操作。');
     }
-    await rawSet(KEYS.shortcutSnapshots, snapshots.slice(0, -1));
-    await rawSet(KEYS.shortcuts, latest.shortcuts);
-    await markDataUpdated();
+    await setMany({
+      [KEYS.shortcutSnapshots]: snapshots.slice(0, -1),
+      [KEYS.shortcuts]: latest.shortcuts,
+      [KEYS.dataUpdatedAt]: Date.now(),
+    });
     scheduleSyncWrite();
     return latest.shortcuts;
   };
-  if (typeof navigator !== 'undefined' && navigator.locks?.request) {
-    return navigator.locks.request('nt-shortcuts-write', write);
-  }
-  return write();
+  return withDataLock(write);
 }
 
 export async function getShortcutSnapshotCount() {
@@ -221,189 +230,102 @@ export async function getShortcutSnapshotCount() {
 /** @returns {Promise<object>} merged with defaults */
 export async function getSettings() {
   const s = await rawGet(KEYS.settings, {});
-  settingsCache = { ...DEFAULT_SETTINGS, ...s };
-  return { ...settingsCache };
+  return mergeCredentialSettings({ ...DEFAULT_SETTINGS, ...s }, {});
 }
 
 /** Merge only the supplied changed fields into the latest stored settings. */
-export async function saveSettings(patch, { customWallpaper } = {}) {
+export async function saveSettings(patch, { customWallpaper, expectedOrigin } = {}) {
   const write = async () => {
     const current = await rawGet(KEYS.settings, {});
-    const settings = { ...DEFAULT_SETTINGS, ...current, ...patch };
+    const settings = mergeCredentialSettings({ ...DEFAULT_SETTINGS, ...current }, patch, expectedOrigin);
     const values = { [KEYS.settings]: settings, [KEYS.dataUpdatedAt]: Date.now() };
     if (customWallpaper !== undefined) values[KEYS.customWallpaper] = customWallpaper;
-    if (hasChrome) await chrome.storage.local.set(values);
-    else {
-      // Write the media first so quota errors never report a successful settings save.
-      if (customWallpaper !== undefined) await rawSet(KEYS.customWallpaper, customWallpaper);
-      await rawSet(KEYS.settings, settings);
-      await rawSet(KEYS.dataUpdatedAt, values[KEYS.dataUpdatedAt]);
-    }
+    await setMany(values);
     return settings;
   };
+  let saved;
   if (typeof navigator !== 'undefined' && navigator.locks?.request) {
     // The origin-wide lock protects read/merge/write across new-tab documents.
     // Saving preferences does not depend on a background worker being available.
-    settingsCache = await navigator.locks.request('nt-settings-write', write);
+    saved = await withDataLock(write);
   } else if (hasChrome && chrome.runtime?.sendMessage) {
     let timer;
     try {
       const result = await Promise.race([
-        chrome.runtime.sendMessage({ type: 'save-settings', patch, customWallpaper }),
+        chrome.runtime.sendMessage({ type: 'save-settings', patch, customWallpaper, expectedOrigin }),
         new Promise((_, reject) => { timer = setTimeout(() => reject(new Error('保存超时，请重新加载扩展后重试')), 8000); }),
       ]);
       if (!result?.ok) throw new Error(result?.error || '设置保存失败');
-      settingsCache = { ...DEFAULT_SETTINGS, ...result.settings };
+      saved = { ...DEFAULT_SETTINGS, ...result.settings };
     } finally { clearTimeout(timer); }
   } else {
-    settingsCache = await write();
+    saved = await withDataLock(write);
   }
   scheduleSyncWrite();
-  return { ...settingsCache };
+  return saved;
 }
 
-function syncedSettings(settings) {
-  const {
-    llmApiKey: _apiKey,
-    syncEnabled: _syncEnabled,
-    ...safe
-  } = settings;
-  return safe;
-}
-
-function syncedShortcuts(items) {
-  return (Array.isArray(items) ? items : []).map((item) => {
-    if (item?.type === 'folder' && Array.isArray(item.children)) {
-      return { ...item, children: syncedShortcuts(item.children) };
-    }
-    const icon = typeof item?.icon === 'string' && item.icon.startsWith('data:image/')
-      ? null : item?.icon || null;
-    return { ...item, icon };
+export async function importConfiguration(settingsPatch, shortcuts, media = {}) {
+  const result = await withDataLock(async () => {
+    const current = await getSettings();
+    const { llmApiKey, llmApiKeyOrigin, syncEnabled, ...portable } = settingsPatch;
+    const settings = mergeCredentialSettings(current, portable);
+    const previous = await getShortcuts();
+    const history = sameShortcutTree(previous, shortcuts) ? {} : await snapshotValues(previous, 'import');
+    await setMany({
+      ...history, [KEYS.settings]: settings, [KEYS.shortcuts]: shortcuts, [KEYS.dataUpdatedAt]: Date.now(),
+      ...(media.customWallpaper !== undefined ? { [KEYS.customWallpaper]: media.customWallpaper } : {}),
+    });
+    return settings;
   });
-}
-
-function shortcutChunks(shortcuts) {
-  const chunks = [];
-  let current = [];
-  for (const shortcut of shortcuts) {
-    const candidate = [...current, shortcut];
-    if (current.length && JSON.stringify(candidate).length > SYNC_CHUNK_SIZE) {
-      chunks.push(current);
-      current = [shortcut];
-    } else {
-      current = candidate;
-    }
-  }
-  if (current.length || !chunks.length) chunks.push(current);
-  return chunks;
-}
-
-async function readSyncPayload() {
-  if (!hasSync) return null;
-  const metaResult = await chrome.storage.sync.get(SYNC_META_KEY);
-  const meta = metaResult[SYNC_META_KEY];
-  if (!meta?.updatedAt || !Number.isInteger(meta.chunkCount)) return null;
-  const chunkKeys = Array.from(
-    { length: Math.max(0, meta.chunkCount) },
-    (_, index) => `${SYNC_SHORTCUT_PREFIX}${index}`
-  );
-  const values = await chrome.storage.sync.get([SYNC_SETTINGS_KEY, ...chunkKeys]);
-  return {
-    updatedAt: Number(meta.updatedAt) || 0,
-    settings: values[SYNC_SETTINGS_KEY] || {},
-    shortcuts: chunkKeys.flatMap((key) => Array.isArray(values[key]) ? values[key] : []),
-  };
-}
-
-async function writeSyncPayload() {
-  if (!hasSync) return false;
-  const [settings, shortcuts] = await Promise.all([getSettings(), getShortcuts()]);
-  if (!settings.syncEnabled) return false;
-  const chunks = shortcutChunks(syncedShortcuts(shortcuts));
-  const oldMeta = (await chrome.storage.sync.get(SYNC_META_KEY))[SYNC_META_KEY];
-  const updatedAt = Date.now();
-  const values = {
-    [SYNC_META_KEY]: { version: 1, updatedAt, chunkCount: chunks.length },
-    [SYNC_SETTINGS_KEY]: syncedSettings(settings),
-  };
-  chunks.forEach((chunk, index) => {
-    values[`${SYNC_SHORTCUT_PREFIX}${index}`] = chunk;
-  });
-  await chrome.storage.sync.set(values);
-  const staleKeys = Array.from(
-    { length: Math.max(0, Number(oldMeta?.chunkCount) - chunks.length) },
-    (_, index) => `${SYNC_SHORTCUT_PREFIX}${chunks.length + index}`
-  );
-  if (staleKeys.length) await chrome.storage.sync.remove(staleKeys);
-  await rawSet(KEYS.dataUpdatedAt, updatedAt);
-  return true;
+  scheduleSyncWrite();
+  return result;
 }
 
 function scheduleSyncWrite() {
-  if (!hasSync || settingsCache?.syncEnabled === false) return;
+  if (!hasSync) return;
   clearTimeout(syncTimer);
   syncTimer = setTimeout(() => {
     syncTimer = null;
-    void writeSyncPayload().catch(() => {});
+    void syncFromBrowser().catch(() => {});
   }, 500);
   syncTimer.unref?.();
 }
 
-async function applySyncPayload(payload) {
-  if (!payload) return false;
-  const currentSettings = await getSettings();
-  const currentShortcuts = await rawGet(KEYS.shortcuts, null);
-  if (Array.isArray(currentShortcuts)) await recordShortcutSnapshot(currentShortcuts, 'sync');
-  settingsCache = {
-    ...DEFAULT_SETTINGS,
-    ...currentSettings,
-    ...payload.settings,
-    llmApiKey: currentSettings.llmApiKey,
-    syncEnabled: true,
-  };
-  await rawSet(KEYS.settings, settingsCache);
-  if (Array.isArray(payload.shortcuts)) await rawSet(KEYS.shortcuts, payload.shortcuts);
-  await rawSet(KEYS.dataUpdatedAt, payload.updatedAt);
-  return true;
+export function getSyncError() { return rawGet(SYNC_ERROR, null); }
+
+async function runSync(options) {
+  const { reconcile } = await import('./browser-sync.js');
+  return withDataLock(async () => {
+    try {
+      const result = await reconcile({ get: rawGet, setMany, getSettings, getShortcuts, snapshotValues, sameTree: sameShortcutTree, keys: KEYS }, options);
+      return result;
+    } catch (error) {
+      const detail = { message: error?.message || '浏览器同步失败，请重试。', conflict: error?.code === 'SHORTCUT_CONFLICT' };
+      const last = await getSyncError();
+      if (last?.message !== detail.message || last?.conflict !== detail.conflict) await rawSet(SYNC_ERROR, detail);
+      throw error;
+    }
+  });
 }
 
-/** Reconcile local data with the browser's optional sync area. */
-export async function syncFromBrowser({ preferRemote = false } = {}) {
+export async function syncFromBrowser({ knownSettings, resolution } = {}) {
   if (!hasSync) return { available: false, changed: false };
-  const settings = await getSettings();
+  const settings = knownSettings || await getSettings();
   if (!settings.syncEnabled) return { available: true, changed: false };
-  const remote = await readSyncPayload();
-  const localUpdatedAt = Number(await rawGet(KEYS.dataUpdatedAt, 0)) || 0;
-  if (remote && (preferRemote || remote.updatedAt > localUpdatedAt)) {
-    await applySyncPayload(remote);
-    return { available: true, changed: true, source: 'remote' };
-  }
-  if (!remote || localUpdatedAt > remote.updatedAt) {
-    await writeSyncPayload();
-    return { available: true, changed: false, source: 'local' };
-  }
-  return { available: true, changed: false, source: 'same' };
+  return runSync({ resolution });
 }
 
-export async function setSyncEnabled(enabled) {
+export async function setSyncEnabled(enabled, { resolution } = {}) {
   if (!hasSync) return { available: false, changed: false };
-  const settings = await getSettings();
-  settingsCache = { ...settings, syncEnabled: !!enabled };
-  await rawSet(KEYS.settings, settingsCache);
-  if (!enabled) {
-    clearTimeout(syncTimer);
-    syncTimer = null;
-    return { available: hasSync, changed: false };
-  }
-  const remote = await readSyncPayload();
-  const localUpdatedAt = Number(await rawGet(KEYS.dataUpdatedAt, 0)) || 0;
-  if (remote && remote.updatedAt > localUpdatedAt) {
-    await applySyncPayload(remote);
-    return { available: true, changed: true, source: 'remote' };
-  }
-  await markDataUpdated();
-  await writeSyncPayload();
-  return { available: true, changed: false, source: 'local' };
+  if (enabled) return runSync({ enabling: true, resolution });
+  clearTimeout(syncTimer);
+  syncTimer = null;
+  await withDataLock(async () => {
+    const settings = { ...await getSettings(), syncEnabled: false };
+    await setMany({ [KEYS.settings]: settings, [SYNC_ERROR]: null });
+  });
+  return { available: true, changed: false };
 }
 
 export async function getCustomWallpaper() {
@@ -504,6 +426,7 @@ export async function createBackup() {
   const settings = await getSettings();
   const {
     llmApiKey: _privateKey,
+    llmApiKeyOrigin: _privateOrigin,
     syncEnabled: _syncEnabled,
     ...safeSettings
   } = settings;
@@ -553,8 +476,7 @@ export async function migrateLocalStorage() {
   }
 
   // v3 localises default shortcut names without touching custom user labels.
-  const currentVersion = await rawGet(KEYS.schemaVersion, 1);
-  if (currentVersion < 3) {
+  if (version < 3) {
     const shortcuts = await rawGet(KEYS.shortcuts, null);
     if (Array.isArray(shortcuts)) {
       shortcuts.forEach((shortcut) => {
@@ -571,8 +493,7 @@ export async function migrateLocalStorage() {
   }
 
   // v4 returns the dashboard to a uniform compact shortcut grid.
-  const layoutVersion = await rawGet(KEYS.schemaVersion, 1);
-  if (layoutVersion < 4) {
+  if (version < 4) {
     const shortcuts = await rawGet(KEYS.shortcuts, null);
     if (Array.isArray(shortcuts)) {
       await rawSet(KEYS.shortcuts, shortcuts.map((shortcut) => ({
@@ -584,8 +505,7 @@ export async function migrateLocalStorage() {
   }
 
   // v5 keeps large custom wallpaper data outside the frequently-read settings object.
-  const mediaVersion = await rawGet(KEYS.schemaVersion, 1);
-  if (mediaVersion < 5) {
+  if (version < 5) {
     const settings = await rawGet(KEYS.settings, {});
     if (typeof settings.customWallpaper === 'string' && settings.customWallpaper.startsWith('data:image/')) {
       await rawSet(KEYS.customWallpaper, settings.customWallpaper);
@@ -594,7 +514,6 @@ export async function migrateLocalStorage() {
     await rawSet(KEYS.settings, settings);
     await rawSet(KEYS.schemaVersion, 5);
   }
-  settingsCache = null;
 }
 
 function hostFromStoredUrl(url) {

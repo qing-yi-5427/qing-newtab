@@ -10,7 +10,7 @@ import * as state from './state.js';
 import { normalizeShortcutTree } from './shortcuts.js';
 import { ICON_MODES, SEARCH_ENGINES, SIZE_LIMITS, THEME_MODES } from './config.js';
 import { showToast } from './toast.js';
-import { importLocalBookmarks, parseITabBackup } from './itab-import.js';
+import { apiOrigin } from './credential-settings.js';
 import { WEB_CHAT_PROVIDERS } from './web-chat.js';
 
 const THEME_BTNS = '.pref-theme-btn';
@@ -274,12 +274,17 @@ export function initSettings() {
     dataStatus.classList.toggle('error', isError);
   }
 
-  async function open() {
+  let homePicker = false;
+  let itabOnly = false;
+  importFile.addEventListener('click', () => { itabOnly = homePicker; });
+
+  async function open(tab = 'shortcuts') {
     resetPosition();
-    lastFocused = document.activeElement;
+    const active = document.activeElement;
+    lastFocused = active?.closest('#home-customize') ? document.querySelector('#home-customize summary') : active;
     modal.classList.remove('hidden');
     document.getElementById('page-toast')?.classList.add('hidden');
-    selectTab('shortcuts');
+    selectTab(tab);
     setSaveStatus('正在读取设置…');
     try {
       const [settings, customWallpaper] = await Promise.all([storage.getSettings(), storage.getCustomWallpaper()]);
@@ -288,12 +293,19 @@ export function initSettings() {
       wallpaperDraft = undefined;
       syncControls(settings);
       setDataStatus('');
-      document.getElementById('settings-tab-shortcuts').focus();
+      document.getElementById('settings-tab-' + tab)?.focus();
+      await refreshSyncFeedback();
     } catch {
       setSaveStatus('设置读取失败，请关闭后重试。', true);
     }
   }
   openSettingsDialog = open;
+  document.getElementById('home-customize-settings')?.addEventListener('click', () => void open());
+  document.getElementById('home-import-itab')?.addEventListener('click', () => {
+    void open('data');
+    homePicker = true;
+    try { importFile.click(); } finally { homePicker = false; }
+  });
   function close() {
     if (busy || imageLoading) return;
     modal.classList.add('hidden');
@@ -337,7 +349,10 @@ export function initSettings() {
     if (!Object.keys(patch).length && wallpaperDraft === undefined) { close(); return; }
     setBusy(true); setSaveStatus('正在保存设置…');
     try {
-      await storage.saveSettings(patch, wallpaperDraft === undefined ? {} : { customWallpaper: wallpaperDraft });
+      await storage.saveSettings(patch, {
+        customWallpaper: wallpaperDraft,
+        ...(Object.hasOwn(patch, 'llmApiKey') ? { expectedOrigin: apiOrigin(llmBaseUrl.value) } : {}),
+      });
       if ('theme' in patch) applyTheme(patch.theme);
       state.notifySettingsChanged([...Object.keys(patch), ...(wallpaperDraft === undefined ? [] : ['customWallpaper'])]);
       setBusy(false); close(); showToast('设置已保存。');
@@ -372,6 +387,12 @@ export function initSettings() {
   document.addEventListener('pointercancel', endPreviewGesture);
   window.addEventListener('blur', endPreviewGesture);
 
+  llmBaseUrl.addEventListener('input', () => {
+    if (baseline && apiOrigin(llmBaseUrl.value) !== apiOrigin(baseline.llmBaseUrl) && llmApiKey.value === baseline.llmApiKey) {
+      llmApiKey.value = '';
+      updateDraft();
+    }
+  });
   modal.querySelectorAll(THEME_BTNS).forEach((button) => button.addEventListener('click', () => {
     selectedTheme = button.dataset.themeMode; updateDraft();
   }));
@@ -432,22 +453,24 @@ export function initSettings() {
     if (!allowDataAction()) return;
     const file = importFile.files?.[0];
     if (!file) return;
+    setBusy(true);
     try {
       const backup = JSON.parse(await file.text());
-      const iTabData = parseITabBackup(backup);
-      if (iTabData) {
-        if (!iTabData.shortcuts.length) throw new Error('iTab 备份中没有可用的快捷方式');
-        await storage.saveShortcuts(iTabData.shortcuts);
-        document.dispatchEvent(new document.defaultView.Event('shortcut-tree-changed'));
-        const bookmarkResult = await importLocalBookmarks(iTabData.localBookmarks);
-        state.notifySettingsChanged();
-        const message = `已导入 ${iTabData.shortcuts.length} 个快捷方式，local 收藏夹新增 ${bookmarkResult.created} 项。`;
-        setDataStatus(message);
-        showToast(message);
+      const { readITabGroups } = await import('./itab-import.js');
+      const groups = readITabGroups(backup);
+      if (groups !== null) {
+        const { runITabImport } = await import('./itab-import-ui.js');
+        const result = await runITabImport(groups);
+        if (result) {
+          setDataStatus(result.message);
+          showToast(result.message);
+        }
         return;
       }
-      if (!backup || typeof backup.settings !== 'object' || !Array.isArray(backup.shortcuts)) {
-        throw new Error('备份格式无效');
+      if (itabOnly) throw new Error('请选择 iTab 备份。恢复本插件备份请从「设置 → 数据」进入。');
+      if (!backup?.settings || typeof backup.settings !== 'object' || Array.isArray(backup.settings)
+          || !Array.isArray(backup.shortcuts) || (backup.schemaVersion && ![1, 2].includes(backup.schemaVersion))) {
+        throw new Error('备份格式或版本无效。');
       }
 
       const current = await storage.getSettings();
@@ -517,32 +540,38 @@ export function initSettings() {
         llmProvider: incoming.llmProvider === 'api' || Object.hasOwn(WEB_CHAT_PROVIDERS, incoming.llmProvider)
           ? incoming.llmProvider : current.llmProvider,
         llmBaseUrl: isValidHttpUrl(incoming.llmBaseUrl) ? incoming.llmBaseUrl : current.llmBaseUrl,
-        llmApiKey: current.llmApiKey,
         llmModel: typeof incoming.llmModel === 'string' ? incoming.llmModel : current.llmModel,
         llmWebUrl: !incoming.llmWebUrl || isValidHttpUrl(incoming.llmWebUrl)
           ? String(incoming.llmWebUrl || '') : current.llmWebUrl,
       };
       const nextShortcuts = normalizeShortcutTree(backup.shortcuts);
+      const linkCount = list => list.reduce((n, item) => n + (Array.isArray(item?.children) ? linkCount(item.children) : 1), 0);
+      if (linkCount(nextShortcuts) !== linkCount(backup.shortcuts)) {
+        throw new Error('备份中包含无法恢复的快捷方式，请检查名称和网址。');
+      }
 
       const media = typeof backup.customWallpaper === 'string'
         && (backup.customWallpaper === '' || backup.customWallpaper.startsWith('data:image/'))
         ? { customWallpaper: backup.customWallpaper } : {};
-      await storage.saveSettings(nextSettings, media);
+      const portablePatch = Object.fromEntries(Object.entries(nextSettings).filter(([key]) => Object.hasOwn(incoming, key)));
+      const imported = await storage.importConfiguration(portablePatch, nextShortcuts, media);
       if ('customWallpaper' in media) {
         initialWallpaper = media.customWallpaper;
         customWallpaperAvailable = !!initialWallpaper;
       }
-      await storage.saveShortcuts(nextShortcuts);
       document.dispatchEvent(new document.defaultView.Event('shortcut-tree-changed'));
-      applyTheme(nextSettings.theme);
-      syncControls(nextSettings);
+      applyTheme(imported.theme);
+      syncControls(imported);
       state.notifySettingsChanged();
       setDataStatus(`已导入 ${nextShortcuts.length} 个快捷方式。`);
       showToast(`配置已导入，包含 ${nextShortcuts.length} 个快捷方式。`);
-    } catch {
-      setDataStatus('该文件不是有效的 qing-newtab 备份。', true);
-      showToast('配置备份无效，导入失败。', true);
+    } catch (error) {
+      const detail = error instanceof SyntaxError ? '无法解析 JSON 文件。' : error?.message || '请重试。';
+      const message = '导入失败：' + detail;
+      setDataStatus(message, true);
+      showToast(message, true);
     } finally {
+      setBusy(false);
       importFile.value = '';
     }
   });
@@ -556,11 +585,29 @@ export function initSettings() {
       setDataStatus('缓存清理失败。', true);
     }
   });
-  syncBtn.addEventListener('click', async () => {
+  const feedback = document.getElementById('sync-feedback');
+  async function refreshSyncFeedback() {
+    if (!feedback) return;
+    const failure = await storage.getSyncError();
+    feedback.classList.toggle('hidden', !failure);
+    if (!failure) return;
+    document.getElementById('sync-feedback-message').textContent = failure.message;
+    document.getElementById('sync-retry').classList.toggle('hidden', !!failure.conflict);
+    for (const id of ['sync-keep-local', 'sync-use-remote']) {
+      document.getElementById(id).classList.toggle('hidden', !failure.conflict);
+    }
+  }
+  globalThis.chrome?.storage?.onChanged?.addListener((changes, area) => {
+    if (area === 'local' && changes[storage.KEYS.syncError] && !modal.classList.contains('hidden')) void refreshSyncFeedback();
+  });
+  async function changeSync(action) {
     if (!allowDataAction()) return;
-    const current = await storage.getSettings();
+    setBusy(true);
     try {
-      const result = await storage.setSyncEnabled(!current.syncEnabled);
+      const current = await storage.getSettings();
+      const result = action === 'toggle' ? await storage.setSyncEnabled(!current.syncEnabled)
+        : (current.syncEnabled ? await storage.syncFromBrowser({ resolution: action === 'retry' ? undefined : action })
+          : await storage.setSyncEnabled(true, { resolution: action === 'retry' ? undefined : action }));
       if (!result.available) {
         setDataStatus('当前浏览器不支持扩展同步。', true);
         return;
@@ -569,24 +616,31 @@ export function initSettings() {
       syncControls(next);
       state.notifySettingsChanged();
       setDataStatus(next.syncEnabled
-        ? (result.source === 'remote' ? '已开启同步，并恢复云端配置。' : '已开启浏览器同步。')
+        ? (result.source === 'remote' ? '已同步云端配置。' : '已同步本机配置。')
         : '已关闭浏览器同步。');
-    } catch {
-      setDataStatus('浏览器同步失败，请稍后重试。', true);
+    } catch (error) {
+      setDataStatus('浏览器同步失败：' + (error?.message || '请重试。'), true);
+    } finally {
+      setBusy(false);
+      await refreshSyncFeedback();
     }
-  });
+  }
+  syncBtn.addEventListener('click', () => void changeSync('toggle'));
+  for (const [id, action] of [['sync-retry', 'retry'], ['sync-keep-local', 'local'], ['sync-use-remote', 'remote']]) {
+    document.getElementById(id)?.addEventListener('click', () => void changeSync(action));
+  }
   restoreSnapshotBtn.addEventListener('click', async () => {
     if (!allowDataAction()) return;
     try {
-    const restored = await storage.restoreLastShortcutSnapshot();
-    if (!restored) {
-      setDataStatus('没有可恢复的快捷方式变更。');
-      return;
-    }
-    document.dispatchEvent(new document.defaultView.Event('shortcut-tree-changed'));
-    state.notifySettingsChanged();
-    setDataStatus('已恢复上一次快捷方式变更。');
-    showToast('已恢复上一次快捷方式变更。');
+      const restored = await storage.restoreLastShortcutSnapshot();
+      if (!restored) {
+        setDataStatus('没有可恢复的快捷方式变更。');
+        return;
+      }
+      document.dispatchEvent(new document.defaultView.Event('shortcut-tree-changed'));
+      state.notifySettingsChanged();
+      setDataStatus('已恢复上一次快捷方式变更。');
+      showToast('已恢复上一次快捷方式变更。');
     } catch { setDataStatus('恢复失败，请重试。', true); }
   });
 

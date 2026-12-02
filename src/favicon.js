@@ -209,6 +209,7 @@ export function renderWebsiteIcon(container, {
     nextImage.loading = loading;
     nextImage.decoding = fromCache ? 'sync' : 'async';
     nextImage.onerror = () => {
+      if (container.iconRenderToken !== renderToken) return;
       if (fromCache) {
         void storage.removeCachedFavicon(host).catch(() => {});
         showLetter();
@@ -216,6 +217,7 @@ export function renderWebsiteIcon(container, {
       tryNext();
     };
     nextImage.onload = () => {
+      if (container.iconRenderToken !== renderToken) return;
       if (nextImage.naturalWidth < minimumSourceSize || nextImage.naturalHeight < minimumSourceSize) {
         if (fromCache) {
           void storage.removeCachedFavicon(host).catch(() => {});
@@ -224,13 +226,23 @@ export function renderWebsiteIcon(container, {
         tryNext();
         return;
       }
-      if (container.iconRenderToken === renderToken) container.replaceChildren(nextImage);
+      nextImage.style.cssText = '';
+      container.replaceChildren(nextImage);
       if (!fromCache || cachedUrl !== nextImage.currentSrc) {
         persistLoadedIcon(host, source);
       }
     };
+    if (fromCache) {
+      container.replaceChildren(nextImage);
+    } else if (loading === 'lazy') {
+      // Chromium only schedules a lazy image after it is attached. Keep the
+      // letter visible while the attached image is loading or trying fallbacks.
+      container.querySelector('img.site-icon')?.remove();
+      container.style.position = 'relative';
+      nextImage.style.cssText = 'position:absolute;inset:0;margin:auto;opacity:0;pointer-events:none';
+      container.appendChild(nextImage);
+    }
     nextImage.src = source;
-    if (fromCache) container.replaceChildren(nextImage);
   };
 
   const tryNext = () => {

@@ -66,6 +66,10 @@ try {
   moved = await panel.boundingBox();
   assert.ok(moved.x + moved.width <= 1440 && moved.y + moved.height <= 1000);
   await page.setViewportSize({ width: 390, height: 844 });
+  await page.waitForFunction(() => {
+    const box = document.querySelector('#settings-modal .settings-modal').getBoundingClientRect();
+    return box.left >= 0 && box.top >= 0 && box.right <= innerWidth && box.bottom <= innerHeight;
+  });
   moved = await panel.boundingBox();
   assert.ok(moved.x >= 0 && moved.y >= 0 && moved.x + moved.width <= 390 && moved.y + moved.height <= 844);
   await page.setViewportSize({ width: 1440, height: 1000 });

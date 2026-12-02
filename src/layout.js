@@ -1,8 +1,7 @@
 /** Structured homepage visibility, order and density preferences. */
 
-import * as storage from './storage.js';
 import * as state from './state.js';
-import { loadBookmarks } from './bookmarks.js';
+import { setBookmarksVisible } from './bookmarks.js';
 import { SIZE_LIMITS } from './config.js';
 
 const LAYOUT_KEYS = [
@@ -61,7 +60,7 @@ export function applyHomeLayout(settings) {
   dashboard.classList.toggle('bookmarks-first', bookmarksFirst);
   if (bookmarksFirst) dashboard.append(bookmarks, shortcuts);
   else dashboard.append(shortcuts, bookmarks);
-  if (showBookmarks) void loadBookmarks();
+  setBookmarksVisible(showBookmarks, settings);
 }
 
 export function initHomeLayout(initialSettings) {

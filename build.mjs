@@ -1,42 +1,33 @@
-/**
- * build.mjs
- *
- * esbuild build step. Bundles the modular `src/*` development sources into a
- * single minified IIFE (`newtab.js`) that the extension loads via
- * <script src="newtab.js">. This is purely concatenation + compression — no
- * runtime framework is introduced.
- */
-
 import { build } from 'esbuild';
-import { fileURLToPath } from 'url';
-import path from 'path';
+import { readdir, unlink } from 'node:fs/promises';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 
-const __dirname = path.dirname(fileURLToPath(import.meta.url));
-
-await Promise.all([
+const root = fileURLToPath(new URL('.', import.meta.url));
+const common = { absWorkingDir: root, bundle: true, minify: true, target: ['chrome100'], logLevel: 'info' };
+const [page] = await Promise.all([
   build({
-    entryPoints: [path.join(__dirname, 'src', 'background.js')],
-    bundle: true, minify: true, format: 'esm', target: ['chrome100'],
-    outfile: path.join(__dirname, 'background.js'), logLevel: 'info',
+    ...common,
+    entryPoints: { newtab: 'src/main.js' },
+    format: 'esm',
+    splitting: true,
+    chunkNames: 'runtime/[name]-[hash]',
+    outdir: '.',
+    metafile: true,
   }),
-  build({
-    entryPoints: [path.join(__dirname, 'src', 'main.js')],
-    bundle: true,
-    minify: true,
-    format: 'iife',
-    target: ['chrome100'],
-    outfile: path.join(__dirname, 'newtab.js'),
-    logLevel: 'info',
-  }),
-  build({
-    entryPoints: [path.join(__dirname, 'src', 'web-chat-bridge.js')],
-    bundle: true,
-    minify: true,
-    format: 'iife',
-    target: ['chrome100'],
-    outfile: path.join(__dirname, 'web-chat-bridge.js'),
-    logLevel: 'info',
-  }),
+  // file:// previews cannot import ES modules across a null origin.
+  build({ ...common, entryPoints: ['src/main.js'], format: 'iife', outfile: 'preview/newtab.js' }),
+  build({ ...common, entryPoints: ['src/background.js'], format: 'esm', outfile: 'background.js' }),
+  build({ ...common, entryPoints: ['src/web-chat-bridge.js'], format: 'iife', outfile: 'web-chat-bridge.js' }),
 ]);
 
-console.log('Build complete → newtab.js, web-chat-bridge.js, background.js');
+const emitted = new Set(Object.keys(page.metafile.outputs));
+const chunks = await readdir(path.join(root, 'runtime')).catch(error => {
+  if (error.code === 'ENOENT') return [];
+  throw error;
+});
+for (const name of chunks) {
+  if (/^[\w.-]+-[A-Z0-9]{8}\.js$/.test(name) && !emitted.has('runtime/' + name)) {
+    await unlink(path.join(root, 'runtime', name));
+  }
+}

@@ -346,10 +346,10 @@ test('bookmark editor accepts common bookmark schemes and rejects executable URL
   assert.equal(normalizeEditableBookmarkUrl('data:text/html,test'), '');
 });
 
-test('bookmark drag destinations account for removal from the original index', () => {
-  assert.equal(bookmarkMoveDestination(0, 2, 'after'), 2);
+test('bookmark drag destinations use the original insertion boundary', () => {
+  assert.equal(bookmarkMoveDestination(0, 2, 'after'), 3);
   assert.equal(bookmarkMoveDestination(3, 1, 'before'), 1);
-  assert.equal(bookmarkMoveDestination(1, 2, 'before'), 1);
+  assert.equal(bookmarkMoveDestination(1, 2, 'before'), 2);
 });
 
 test('bookmark drag sorting moves a node through the browser bookmarks API', async () => {

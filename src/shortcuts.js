@@ -12,7 +12,8 @@ import {
   hostFromUrl,
   renderWebsiteIcon,
 } from './favicon.js';
-import { initIconLibrary } from './icon-library.js';
+import { folderLaunchUrls, openFolderUrls, normalizeShortcutUrl } from './folder-launch.js';
+export { normalizeShortcutUrl };
 import { showToast } from './toast.js';
 
 const FOLDER_TYPE = 'folder';
@@ -32,6 +33,9 @@ let iconPreviewImg = null;
 let folderModal = null;
 let folderGrid = null;
 let folderName = null;
+let folderOpenAll = null;
+let displayedFolderUrls = [];
+let launchingFolder = false;
 
 let dragSrcEl = null;
 let dragPath = '';
@@ -40,6 +44,7 @@ let editorParentIndex = -1;
 let editorDraft = null;
 let editorBaseline = null;
 let iconLibrary = null;
+let iconLibraryPromise = null;
 let editorPreviewTimer = null;
 let openedFolderIndex = -1;
 let wheelDelta = 0;
@@ -48,6 +53,8 @@ let layoutRows = 2;
 let layoutColumns = 12;
 let layoutFrame = 0;
 let pageStride = 1;
+let pageCapacity = 1;
+const pendingGridIcons = new WeakMap();
 let canUndoShortcutChange = false;
 let sessionUndoCount = 0;
 let managedPath = '';
@@ -134,7 +141,7 @@ function dissolveSmallFolders(list) {
     const folder = list[index];
     if (!isShortcutFolder(folder)) continue;
     folder.children = folder.children.filter((child) => child && !isShortcutFolder(child));
-    if (folder.children.length === 1) list.splice(index, 1, folder.children[0]);
+    if (folder.children.length === 1 && folder.preserveGroup !== true) list.splice(index, 1, folder.children[0]);
     if (folder.children.length === 0) list.splice(index, 1);
   }
   return list;
@@ -202,6 +209,9 @@ export function rearrangeShortcutList(input, sourcePath, targetPath, mode = 'aft
 
 /** Clean a backup shortcut tree and keep only one folder level. */
 export function normalizeShortcutTree(items) {
+  const syncId = item => typeof item?.syncId === 'string'
+    && /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(item.syncId)
+    ? { syncId: item.syncId } : {};
   const cleanIcon = (value) => {
     const icon = typeof value === 'string' ? value.trim() : '';
     if (icon.startsWith('data:image/')) return icon;
@@ -221,6 +231,8 @@ export function normalizeShortcutTree(items) {
       url,
       size: '1x1',
       icon: cleanIcon(item?.icon),
+      ...syncId(item),
+      ...(typeof item?.iconRef === 'string' && /^[a-f0-9]{64}$/.test(item.iconRef) ? { iconRef: item.iconRef } : {}),
       ...(['generated', 'outline'].includes(item?.iconKind) ? { iconKind: item.iconKind } : {}),
     };
   };
@@ -228,10 +240,14 @@ export function normalizeShortcutTree(items) {
   for (const item of Array.isArray(items) ? items : []) {
     if (isShortcutFolder(item)) {
       const children = item.children.map(cleanShortcut).filter(Boolean);
-      if (children.length > 1) {
+      const preserveGroup = item.preserveGroup === true;
+      if (children.length > 1 || (preserveGroup && children.length === 1)) {
+        const name = String(item.name || '').trim() || DEFAULT_FOLDER_NAME;
         result.push({
           type: FOLDER_TYPE,
-          name: String(item.name || DEFAULT_FOLDER_NAME).trim().slice(0, 32) || DEFAULT_FOLDER_NAME,
+          name: preserveGroup ? name : name.slice(0, 32),
+          ...(preserveGroup ? { preserveGroup: true } : {}),
+          ...syncId(item),
           children,
         });
       } else if (children.length === 1) {
@@ -279,6 +295,7 @@ function syncShortcutOverflow() {
   const availableWidth = panel.clientWidth ? Math.max(cell, panel.clientWidth - 4) : desiredWidth;
   const layout = shortcutGridLayout(gridEl.childElementCount, layoutColumns, layoutRows, cell, gap, availableWidth);
   pageStride = layout.width + gap;
+  pageCapacity = layout.visibleColumns * layoutRows;
   panel.style.width = `${layout.width + 4}px`;
   gridEl.style.setProperty('--shortcut-cols', String(layout.visibleColumns));
   gridEl.style.gridTemplateColumns = `repeat(${layout.visibleColumns * layout.pages}, ${cell}px)`;
@@ -300,6 +317,7 @@ function syncShortcutOverflow() {
   panel.title = overflowing
     ? `每行 ${layout.visibleColumns} 个、每屏 ${layoutRows} 行，横向滚动查看更多快捷方式`
     : '右键空白处添加快捷方式';
+  void loadShortcutPageIcons();
 }
 
 function scheduleShortcutOverflow() {
@@ -340,18 +358,6 @@ function applyShortcutLayout(settings, resetScroll = false) {
   gridEl.style.setProperty('--shortcut-cols', String(Math.max(1, Math.min(layoutColumns, gridEl.childElementCount))));
   if (resetScroll) gridEl.parentElement.scrollLeft = 0;
   scheduleShortcutOverflow();
-}
-
-export function normalizeShortcutUrl(value) {
-  const raw = String(value || '').trim();
-  if (!raw) return '';
-  const withScheme = /^[a-z][a-z\d+.-]*:/i.test(raw) ? raw : `https://${raw}`;
-  try {
-    const parsed = new URL(withScheme);
-    return parsed.protocol === 'http:' || parsed.protocol === 'https:' ? parsed.href : '';
-  } catch {
-    return '';
-  }
 }
 
 async function renderIcon(container, shortcut, iconMode = null, cachedSources = null) {
@@ -414,14 +420,34 @@ function createRemoveButton(path, label, tree) {
   return button;
 }
 
-function createFolderIcon(folder, iconMode, cachedSources) {
+async function loadShortcutPageIcons() {
+  const first = Math.floor(gridEl.parentElement.scrollLeft / pageStride) * pageCapacity;
+  const end = Math.min(gridEl.childElementCount, first + 2 * pageCapacity);
+  const jobs = [];
+  for (let index = Math.max(0, first); index < end; index += 1) {
+    const tile = gridEl.children[index];
+    const icons = pendingGridIcons.get(tile);
+    if (icons) {
+      jobs.push(...icons);
+      pendingGridIcons.delete(tile);
+    }
+  }
+  if (!jobs.length) return;
+  const urls = jobs.filter(job => job.mode === 'favicon').map(job => job.item.url);
+  const sources = urls.length ? await cachedFaviconSources(urls).catch(() => ({})) : {};
+  for (const { container, item, mode } of jobs) {
+    if (container.isConnected) void renderIcon(container, item, mode, sources);
+  }
+}
+
+function createFolderIcon(folder, paint) {
   const icon = document.createElement('div');
   icon.className = 'shortcut-icon folder-icon';
   folder.children.slice(0, 4).forEach((child) => {
     const preview = document.createElement('span');
     preview.className = 'folder-icon-item';
     icon.appendChild(preview);
-    renderIcon(preview, child, iconMode, cachedSources);
+    paint(preview, child);
   });
   return icon;
 }
@@ -436,6 +462,11 @@ function createShortcutElement(item, path, iconMode, cachedSources, insideFolder
   wrapper.dataset.kind = isShortcutFolder(item) ? 'folder' : 'shortcut';
   wrapper.tabIndex = -1;
 
+  const jobs = [];
+  const paint = (container, item) => {
+    if (insideFolder) void renderIcon(container, item, iconMode, cachedSources);
+    else jobs.push({ container, item, mode: iconMode });
+  };
   let opener;
   if (isShortcutFolder(item)) {
     opener = document.createElement('button');
@@ -445,7 +476,7 @@ function createShortcutElement(item, path, iconMode, cachedSources, insideFolder
       if (isShortcutManagementActive()) exitShortcutManagement();
       openShortcutFolder(Number(parsePath(path)[0]), false, tree);
     });
-    opener.appendChild(createFolderIcon(item, iconMode, cachedSources));
+    opener.appendChild(createFolderIcon(item, paint));
   } else {
     opener = document.createElement('a');
     opener.href = normalizeShortcutUrl(item.url);
@@ -459,7 +490,7 @@ function createShortcutElement(item, path, iconMode, cachedSources, insideFolder
     const icon = document.createElement('div');
     icon.className = 'shortcut-icon';
     opener.appendChild(icon);
-    renderIcon(icon, item, iconMode, cachedSources);
+    paint(icon, item);
   }
   opener.className = 'shortcut-open';
   opener.title = isShortcutFolder(item) ? `打开${item.name}` : item.name;
@@ -482,23 +513,19 @@ function createShortcutElement(item, path, iconMode, cachedSources, insideFolder
     event.preventDefault();
     await reportAction(() => deleteShortcutAtPath(path, tree));
   });
+  if (jobs.length) pendingGridIcons.set(wrapper, jobs);
   return wrapper;
 }
 
-export async function renderShortcuts() {
+export async function renderShortcuts(initialSettings) {
   if (!gridEl) return;
   const version = ++renderVersion;
-  const [shortcuts, settings] = await Promise.all([storage.getShortcuts(), state.getDisplaySettings()]);
-  const urls = shortcuts.flatMap((item) => (
-    isShortcutFolder(item) ? item.children.map((child) => child.url) : [item.url]
-  ));
-  const cachedSources = settings.iconMode === 'favicon'
-    ? await cachedFaviconSources(urls) : {};
+  const [shortcuts, settings] = await Promise.all([storage.getShortcuts(), initialSettings || state.getDisplaySettings()]);
   if (version !== renderVersion) return;
   gridEl.innerHTML = '';
   shortcuts.forEach((item, index) => {
     if (isShortcutFolder(item) ? !item.children.length : !normalizeShortcutUrl(item.url)) return;
-    const element = createShortcutElement(item, String(index), settings.iconMode, cachedSources, false, shortcuts);
+    const element = createShortcutElement(item, String(index), settings.iconMode, null, false, shortcuts);
     gridEl.appendChild(element);
   });
   gridEl.classList.toggle('empty', gridEl.childElementCount === 0);
@@ -689,6 +716,7 @@ export async function openShortcutEditor(path, parentIndex = -1, expected) {
     await openShortcutFolder(parsePath(normalizedPath)[0], true, list);
     return;
   }
+  await loadIconLibrary();
   iconLibrary?.reset();
   clearTimeout(editorPreviewTimer);
   editorBaseline = deepCopy(list);
@@ -719,7 +747,7 @@ function closeShortcutEditor() {
 
 async function syncEditorIcon() {
   if (!editorDraft) return;
-  editorIconReset.classList.toggle('hidden', !editorDraft.icon && editorDraft.iconKind !== 'generated');
+  editorIconReset.classList.toggle('hidden', !editorDraft.icon && !editorDraft.iconRef && editorDraft.iconKind !== 'generated');
   await renderIcon(editorIconPreview, { ...editorDraft, name: editorName.value.trim(),
     url: normalizeShortcutUrl(editorUrl.value) }, 'favicon');
 }
@@ -768,13 +796,22 @@ async function deleteEditorShortcut() {
   }
 }
 
+function loadIconLibrary() {
+  if (!iconLibraryPromise) {
+    iconLibraryPromise = import('./icon-library.js').then(({ initIconLibrary }) => {
+      iconLibrary = initIconLibrary(png => {
+        if (!editorDraft) return;
+        editorDraft.icon = png;
+        delete editorDraft.iconRef;
+        editorDraft.iconKind = 'outline';
+        void syncEditorIcon();
+      });
+    }).catch(() => { iconLibraryPromise = null; });
+  }
+  return iconLibraryPromise;
+}
+
 function initEditor() {
-  iconLibrary = initIconLibrary(png => {
-    if (!editorDraft) return;
-    editorDraft.icon = png;
-    editorDraft.iconKind = 'outline';
-    void syncEditorIcon();
-  });
   const updatePreview = () => {
     editorUrl.setCustomValidity('');
     clearTimeout(editorPreviewTimer);
@@ -784,8 +821,9 @@ function initEditor() {
   editorName.addEventListener('input', updatePreview);
   document.getElementById('shortcut-icon-generate')?.addEventListener('click', () => {
     if (!editorDraft) return;
-    iconLibrary.reset();
+    iconLibrary?.reset();
     editorDraft.icon = null;
+    delete editorDraft.iconRef;
     editorDraft.iconKind = 'generated';
     void syncEditorIcon();
   });
@@ -800,6 +838,7 @@ function initEditor() {
     if (!editorDraft) return;
     iconLibrary?.reset();
     editorDraft.icon = null;
+    delete editorDraft.iconRef;
     delete editorDraft.iconKind;
     await syncEditorIcon();
   });
@@ -859,6 +898,7 @@ function initIconPreview() {
   document.getElementById('icon-preview-save').addEventListener('click', async () => {
     if (!editorDraft) return;
     editorDraft.icon = iconPreviewImg.src;
+    delete editorDraft.iconRef;
     delete editorDraft.iconKind;
     iconPreviewModal.classList.add('hidden');
     await syncEditorIcon();
@@ -903,6 +943,12 @@ async function renderOpenFolder() {
   folderTree = list;
   folderModal.dataset.index = String(index);
   if (document.activeElement !== folderName) folderName.value = folder.name;
+  displayedFolderUrls = folderLaunchUrls(folder.children);
+  if (folderOpenAll) {
+    folderOpenAll.hidden = !displayedFolderUrls.length;
+    folderOpenAll.disabled = launchingFolder || !displayedFolderUrls.length;
+    folderOpenAll.textContent = `打开全部 ${displayedFolderUrls.length} 个网站`;
+  }
   folderGrid.innerHTML = '';
   folder.children.forEach((child, childIndex) => {
     folderGrid.appendChild(createShortcutElement(
@@ -919,6 +965,8 @@ export async function openShortcutFolder(index, focusName = false, expected) {
   folderSnapshot = deepCopy(list[index]);
   folderTree = list;
   folderName.value = list[index].name;
+  displayedFolderUrls = [];
+  if (folderOpenAll) folderOpenAll.hidden = true;
   folderModal.classList.remove('hidden');
   await renderOpenFolder();
   if (focusName) {
@@ -934,12 +982,28 @@ function closeShortcutFolder() {
   if (folderModal) folderModal.dataset.index = '';
   openedFolderIndex = -1;
   folderSnapshot = null;
+  displayedFolderUrls = [];
   folderTree = null;
   folderRenderVersion += 1;
   exitShortcutManagement();
 }
 
 function initFolder() {
+  folderOpenAll = document.getElementById('shortcut-folder-open-all');
+  folderOpenAll?.addEventListener('click', async () => {
+    if (launchingFolder || !displayedFolderUrls.length) return;
+    launchingFolder = true;
+    folderOpenAll.disabled = true;
+    try {
+      const { opened, failed } = await openFolderUrls(displayedFolderUrls);
+      if (failed) showToast(`已打开 ${opened} 个网站，${failed} 个未能打开`, true);
+    } catch (error) {
+      showToast(error.message, true);
+    } finally {
+      launchingFolder = false;
+      folderOpenAll.disabled = !displayedFolderUrls.length;
+    }
+  });
   document.getElementById('shortcut-folder-close').addEventListener('click', closeShortcutFolder);
   document.getElementById('shortcut-folder-add').addEventListener('click', () => openShortcutEditor(-1, openedFolderIndex));
   folderName.addEventListener('change', saveFolderName);
@@ -973,8 +1037,10 @@ export function activeShortcutFolderIndex() {
   return openedFolderIndex;
 }
 
-export function initShortcuts() {
+export function initShortcuts(initialSettings) {
   gridEl = document.getElementById('shortcuts-grid');
+  iconLibrary = null;
+  iconLibraryPromise = null;
   sessionUndoCount = 0;
   undoOwner = `${Date.now()}-${Math.random()}`;
   undoBaseline = null;
@@ -1033,6 +1099,7 @@ export function initShortcuts() {
       wheelDelta = 0;
     }, 60);
   }, { passive: false });
+  gridEl.parentElement.addEventListener('scroll', loadShortcutPageIcons, { passive: true });
   window.addEventListener('resize', scheduleShortcutOverflow, { passive: true });
   document.addEventListener('click', (event) => {
     if (!isShortcutManagementActive()) return;
@@ -1052,7 +1119,7 @@ export function initShortcuts() {
     else if (!folderModal.classList.contains('hidden')) closeShortcutFolder();
     else exitShortcutManagement();
   });
-  renderShortcuts();
+  renderShortcuts(initialSettings);
 
   state.subscribe(async (changedKeys) => {
     if (localWrites && !changedKeys) {

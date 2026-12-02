@@ -59,7 +59,7 @@ test('pointer dragging reorders bookmarks and persists the destination', async (
     }));
     await nextTurn();
 
-    assert.deepEqual(moves, [['a', { parentId: '1', index: 2 }]]);
+    assert.deepEqual(moves, [['a', { parentId: '1', index: 3 }]]);
     assert.equal(document.querySelector('.bm-items').lastElementChild, source);
     // Let the debounced browser-bookmark refresh finish before removing the test DOM.
     await new Promise((resolve) => setTimeout(resolve, 120));

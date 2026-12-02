@@ -18,12 +18,15 @@ function closeEditor() {
   modal.classList.add('hidden');
   editing = null;
   form.reset();
+  nameInput.setCustomValidity('');
   urlInput.setCustomValidity('');
 }
 
 export function openBookmarkEditor(item) {
   if (!item?.id) return;
   editing = { ...item };
+  nameInput.setCustomValidity('');
+  urlInput.setCustomValidity('');
   const folder = item.type === 'folder';
   titleEl.textContent = folder ? '重命名书签文件夹' : '编辑书签';
   nameInput.value = item.title || '';
@@ -43,6 +46,9 @@ export function initBookmarkEditor() {
   urlRow = document.getElementById('bookmark-editor-url-row');
   urlInput = document.getElementById('bookmark-editor-url');
 
+  for (const field of [nameInput, urlInput]) {
+    field.addEventListener('input', () => field.setCustomValidity(''));
+  }
   document.getElementById('bookmark-editor-close').addEventListener('click', closeEditor);
   document.getElementById('bookmark-editor-cancel').addEventListener('click', closeEditor);
   modal.addEventListener('click', (event) => {

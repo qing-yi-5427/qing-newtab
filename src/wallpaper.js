@@ -53,10 +53,10 @@ async function fetchBing() {
   }
 }
 
-async function refresh() {
+async function refresh(initialSettings) {
   if (!wallpaperEl || !overlayEl) return;
   const version = ++refreshVersion;
-  const settings = await state.getDisplaySettings();
+  const settings = initialSettings || await state.getDisplaySettings();
   applyEffects(settings);
 
   const source = settings.wallpaperSource || (settings.wallpaperEnabled ? 'bing' : 'gradient');
@@ -65,7 +65,8 @@ async function refresh() {
     return;
   }
   if (source === 'custom') {
-    setWallpaper(await storage.getCustomWallpaper());
+    const wallpaper = await storage.getCustomWallpaper();
+    if (version === refreshVersion) setWallpaper(wallpaper);
     return;
   }
 
@@ -83,10 +84,10 @@ async function refresh() {
   await storage.setCachedWallpaper(key, fresh);
 }
 
-export function initWallpaper() {
+export function initWallpaper(initialSettings) {
   wallpaperEl = document.getElementById('wallpaper');
   overlayEl = document.getElementById('overlay');
-  refresh();
+  refresh(initialSettings);
   state.subscribe((changedKeys) => {
     const wallpaperKeys = ['wallpaperSource', 'wallpaperBlur', 'wallpaperDim', 'glassBlur', 'customWallpaper'];
     if (!changedKeys || changedKeys.some((key) => ['wallpaperSource', 'customWallpaper'].includes(key))) {

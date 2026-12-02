@@ -87,6 +87,9 @@ test('local suggestions do not take over Enter until the user selects one', asyn
 
     input.value = '项目文档';
     input.dispatchEvent(new dom.window.Event('input', { bubbles: true }));
+    // During debounce, neither Enter nor a pointer can select the previous query.
+    assert.equal(document.querySelector('.local-result'), null);
+    assert.equal(input.getAttribute('aria-activedescendant'), null);
     await wait(100);
 
     const historyResult = document.querySelector('.local-result');

@@ -58,7 +58,7 @@ function renderMessages(container, clearButton) {
   if (hasMessages) container.scrollTop = container.scrollHeight;
 }
 
-export function initAssistant() {
+export function initAssistant(initialSettings) {
   const form = document.getElementById('assistant-form');
   const input = document.getElementById('assistant-input');
   const send = document.getElementById('assistant-send');
@@ -76,8 +76,8 @@ export function initAssistant() {
     if (restoreFocus) providerSwitch.focus();
   }
 
-  async function syncWebLink() {
-    const settings = await storage.getSettings();
+  async function syncWebLink(initial) {
+    const settings = initial || await storage.getSettings();
     providerMenu.querySelectorAll('.assistant-provider-option').forEach((option) => {
       const active = option.dataset.provider === settings.llmProvider;
       option.classList.toggle('active', active);
@@ -144,11 +144,21 @@ export function initAssistant() {
     if (sending) return;
     const prompt = input.value.trim();
     if (!prompt) return;
+    sending = true;
+    send.disabled = true;
+    try {
+      await sendPrompt(prompt);
+    } catch (error) {
+      status.textContent = error?.message || '对话请求失败，请检查设置与网络。';
+    } finally {
+      sending = false;
+      send.disabled = false;
+    }
+  }
+  async function sendPrompt(prompt) {
     const settings = await storage.getSettings();
     if (settings.llmProvider !== 'api' && Object.hasOwn(WEB_CHAT_PROVIDERS, settings.llmProvider)) {
       const provider = webChatProvider(settings.llmProvider);
-      sending = true;
-      send.disabled = true;
       status.textContent = `正在转到 ${provider.label} 并自动发送…`;
       try {
         await openWebChat(settings.llmProvider, prompt);
@@ -157,9 +167,6 @@ export function initAssistant() {
         status.textContent = '';
       } catch {
         status.textContent = `无法打开 ${provider.label}，请检查浏览器权限。`;
-      } finally {
-        sending = false;
-        send.disabled = false;
       }
       return;
     }
@@ -170,8 +177,6 @@ export function initAssistant() {
       return;
     }
 
-    sending = true;
-    send.disabled = true;
     status.textContent = '正在思考…';
     addMessage({ role: 'user', content: prompt });
     input.value = '';
@@ -201,8 +206,6 @@ export function initAssistant() {
     } catch (error) {
       status.textContent = error?.message || '对话请求失败，请检查设置与网络。';
     } finally {
-      sending = false;
-      send.disabled = false;
       renderMessages(container, clearButton);
       input.focus();
     }
@@ -230,5 +233,5 @@ export function initAssistant() {
   state.subscribe((changedKeys) => {
     if (!changedKeys || changedKeys.includes('llmProvider') || changedKeys.includes('llmWebUrl')) syncWebLink();
   });
-  syncWebLink();
+  syncWebLink(initialSettings);
 }

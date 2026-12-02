@@ -14,6 +14,13 @@
   <div id="wallpaper"></div>
   <div id="overlay"></div>
   <div id="scrim"></div>
+  <details id="home-customize">
+    <summary>自定义</summary>
+    <div class="home-customize-actions">
+      <button id="home-customize-settings" type="button">设置</button>
+      <button id="home-import-itab" type="button">从 iTab 导入</button>
+    </div>
+  </details>
 
   <main id="content">
     <section id="clock-section">
@@ -298,19 +305,39 @@
           </label>
           <p class="settings-note">支持 OpenAI 兼容接口。</p>
         </div><p id="llm-web-note" class="settings-note">发送时会打开所选网站，并自动提交输入内容；需要先在该网站登录。</p></div></section><section id="settings-panel-data" class="settings-panel hidden" role="tabpanel" aria-labelledby="settings-tab-data"><h4>数据管理</h4>
-  <div class="settings-card"><h5>浏览器同步</h5><button id="settings-sync" class="secondary-btn" type="button" aria-pressed="false">开启浏览器同步</button><p class="settings-note">同步普通设置和快捷方式（包含其中的内网网址）。密钥、自定义壁纸和本地图标图片不会同步。</p></div>
-  <div class="settings-card"><h5>备份与恢复</h5><div class="data-actions"><button id="settings-export" class="secondary-btn" type="button">导出设置</button><button id="settings-import" class="secondary-btn" type="button">导入设置</button><button id="settings-restore-snapshot" class="secondary-btn" type="button">恢复上一次变更</button><input id="settings-import-file" type="file" hidden=""></div><p class="settings-note">导入将替换当前配置。</p></div>
+  <div class="settings-card"><h5>浏览器同步</h5><button id="settings-sync" class="secondary-btn" type="button" aria-pressed="false">开启浏览器同步</button>
+    <div id="sync-feedback" class="hidden" role="status">
+      <p id="sync-feedback-message"></p>
+      <button type="button" id="sync-retry" class="secondary-btn">重试同步</button>
+      <button type="button" id="sync-keep-local" class="secondary-btn">保留本机快捷方式</button>
+      <button type="button" id="sync-use-remote" class="secondary-btn">使用云端快捷方式</button>
+    </div><p class="settings-note">同步普通设置和快捷方式（包含其中的内网网址）。密钥、自定义壁纸和本地图标图片不会同步。</p></div>
+  <div class="settings-card"><h5>备份与恢复</h5><div class="data-actions"><button id="settings-export" class="secondary-btn" type="button">导出设置</button><button id="settings-import" class="secondary-btn" type="button">导入设置</button><button id="settings-restore-snapshot" class="secondary-btn" type="button">恢复上一次变更</button><input id="settings-import-file" type="file" hidden=""></div><p class="settings-note">qing-newtab 备份用于恢复配置。iTab 备份可预览并选择分组合并到快捷方式。</p></div>
   <div class="settings-card"><h5>本地缓存</h5><button id="settings-clear-cache" class="secondary-btn" type="button">清理缓存</button><p class="settings-note">保留设置，仅清理图片缓存。</p></div><p id="data-status" class="data-status" role="status" aria-live="polite"></p></section></div>
     </div>
     <footer class="settings-footer"><p id="settings-save-status" role="status" aria-live="polite">修改后点击保存，取消不保留更改。</p><div class="settings-footer-actions"><button id="settings-cancel" class="secondary-btn" type="button">取消</button><button id="settings-done" type="button">保存并关闭</button></div></footer>
   </div>
 </div>
 
+  <dialog id="itab-preview" aria-labelledby="itab-preview-title" aria-describedby="itab-preview-help">
+    <h3 id="itab-preview-title">从 iTab 导入</h3>
+    <p id="itab-preview-help">勾选要合并的分组。嵌套文件夹以完整路径命名。</p>
+    <fieldset id="itab-groups"><legend>选择分组</legend></fieldset>
+    <label id="itab-local-option"><input id="itab-local" type="checkbox"> 将内网网址存入书签栏的 local 文件夹</label>
+    <p id="itab-counts" aria-live="polite"></p>
+    <p id="itab-status" role="status"></p>
+    <div class="modal-actions">
+      <button id="itab-cancel" type="button">取消</button>
+      <button id="itab-confirm" type="button">合并所选分组</button>
+    </div>
+  </dialog>
+
   <div id="shortcut-folder-modal" class="modal shortcut-folder-modal hidden" role="dialog" aria-modal="true" aria-label="快捷方式文件夹">
     <div id="shortcut-folder-window" class="modal-content shortcut-folder-window">
       <div class="shortcut-folder-header">
         <input id="shortcut-folder-name" type="text" maxlength="32" aria-label="文件夹名称">
         <div class="shortcut-folder-actions">
+          <button id="shortcut-folder-open-all" type="button" hidden>打开全部</button>
           <button id="shortcut-folder-add" type="button">添加</button>
           <button id="shortcut-folder-close" class="modal-close" type="button" aria-label="关闭文件夹">&times;</button>
         </div>
@@ -379,6 +406,6 @@
     </div>
   </div>
 
-  <script src="newtab.js"></script>
+  <script src="bootstrap.js"></script>
 </body>
 </html>

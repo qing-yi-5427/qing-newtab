@@ -237,3 +237,19 @@ test('conflict checks ignore storage object-key order but still detect item reor
     assert.equal(storage.sameShortcutTree(items, [...items].reverse()), false);
   });
 });
+
+test('backup round-trip preserves imported singleton folders and portable icon identities', async () => {
+  const { normalizeShortcutTree, rearrangeShortcutList } = await import('../src/shortcuts.js');
+  const syncId = 'cab0f602-daaa-4a84-9dfe-099e19be2222';
+  const iconRef = 'b'.repeat(64);
+  const folder = { type: 'folder', name: '阅读', preserveGroup: true, syncId, children: [
+    { name: '阅读站点', url: 'https://read.test/', syncId, iconRef },
+  ] };
+  const items = normalizeShortcutTree([folder, { name: 'A', url: 'https://a.test/' }, { name: 'B', url: 'https://b.test/' }]);
+  const restored = rearrangeShortcutList(items, '1', '2', 'after')[0];
+  assert.equal(restored.name, folder.name);
+  assert.equal(restored.preserveGroup, true);
+  assert.equal(restored.syncId, syncId);
+  assert.equal(restored.children[0].iconRef, iconRef);
+  assert.equal(restored.children[0].syncId, syncId);
+});

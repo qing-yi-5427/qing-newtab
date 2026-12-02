@@ -11,10 +11,13 @@ import {
 let treeEl = null;
 let countEl = null;
 let loaded = false;
+let visible = true;
+let loadVersion = 0;
+let batchObserver = null;
+const BOOKMARK_BATCH_SIZE = 48;
 let renderedIconMode = null;
 let reloadTimer = null;
 let selectedFolderKey = null;
-let renderedCachedSources = {};
 let pointerDrag = null;
 let suppressBookmarkClickUntil = 0;
 
@@ -27,13 +30,13 @@ function formatUrl(url) {
   }
 }
 
-function renderIcon(container, url, name, iconMode) {
+function renderIcon(container, url, name, iconMode, cachedSources) {
   const label = name || hostFromUrl(url) || '?';
   renderWebsiteIcon(container, {
     url,
     label,
     iconMode,
-    cachedUrl: renderedCachedSources[hostFromUrl(url)],
+    cachedUrl: cachedSources[hostFromUrl(url)],
     size: 18,
     minimumSourceSize: 32,
     loading: 'lazy',
@@ -62,12 +65,9 @@ export function collectGroups(nodes, path = [], groups = []) {
   return groups;
 }
 
-export function bookmarkMoveDestination(sourceIndex, targetIndex, placement = 'before') {
-  const source = Math.max(0, Math.round(Number(sourceIndex) || 0));
-  const target = Math.max(0, Math.round(Number(targetIndex) || 0));
-  let destination = target + (placement === 'after' ? 1 : 0);
-  if (source < destination) destination -= 1;
-  return Math.max(0, destination);
+/** Chromium takes an insertion boundary in the original child list, before removal. */
+export function bookmarkMoveDestination(_sourceIndex, targetIndex, placement = 'before') {
+  return Math.max(0, Math.round(Number(targetIndex) || 0)) + (placement === 'after' ? 1 : 0);
 }
 
 function clearBookmarkDropState() {
@@ -171,7 +171,7 @@ function enableBookmarkDragging(element, item) {
     if (!target) return;
     const targetIndex = Number(target.dataset.bookmarkIndex);
     const destination = bookmarkMoveDestination(drag.index, targetIndex, placement);
-    if (destination === drag.index) return;
+    if (destination === drag.index || destination === drag.index + 1) return;
     moveElementBeside(drag.element, target, placement);
     try {
       await moveBookmarkNode(drag.id, drag.parentId, destination);
@@ -188,7 +188,7 @@ function enableBookmarkDragging(element, item) {
   });
 }
 
-function renderBookmark(node, iconMode, parentId, index) {
+function renderBookmark(node, iconMode, parentId, index, cachedSources) {
   const link = document.createElement('a');
   link.className = 'bm-link';
   link.href = node.url;
@@ -209,7 +209,7 @@ function renderBookmark(node, iconMode, parentId, index) {
   const icon = document.createElement('span');
   icon.className = 'bm-link-icon';
   link.appendChild(icon);
-  renderIcon(icon, node.url, node.title, iconMode);
+  renderIcon(icon, node.url, node.title, iconMode, cachedSources);
 
   const text = document.createElement('span');
   text.className = 'bm-link-text';
@@ -224,7 +224,8 @@ function renderBookmark(node, iconMode, parentId, index) {
   return link;
 }
 
-function renderFolderView(groups) {
+function renderFolderView(groups, version) {
+  let groupVersion = 0;
   const tabs = document.createElement('div');
   tabs.className = 'bm-folder-tabs';
   tabs.setAttribute('role', 'tablist');
@@ -262,11 +263,13 @@ function renderFolderView(groups) {
     return button;
   });
 
-  function showGroup(index) {
+  async function showGroup(index, saveSelection = true) {
     const group = groups[index] || groups[0];
     if (!group) return;
+    const selection = ++groupVersion;
+    batchObserver?.disconnect();
+    if (saveSelection && selectedFolderKey !== group.key) void storage.saveSelectedBookmarkFolder(group.key);
     selectedFolderKey = group.key;
-    void storage.saveSelectedBookmarkFolder(selectedFolderKey);
     buttons.forEach((button, buttonIndex) => {
       const active = buttonIndex === index;
       button.classList.toggle('active', active);
@@ -277,10 +280,44 @@ function renderFolderView(groups) {
     const list = document.createElement('div');
     list.className = 'bm-items';
     list.setAttribute('role', 'list');
-    group.links.forEach((bookmark, bookmarkIndex) => {
-      list.appendChild(renderBookmark(bookmark, renderedIconMode, group.id, bookmarkIndex));
-    });
     panel.appendChild(list);
+    panel.scrollTop = 0;
+    const more = document.createElement('button');
+    more.type = 'button';
+    more.textContent = '加载更多书签';
+    let next = 0;
+    let pending = false;
+    async function appendBatch() {
+      if (pending || next >= group.links.length || selection !== groupVersion || version !== loadVersion) return;
+      pending = true;
+      const batch = group.links.slice(next, next + BOOKMARK_BATCH_SIZE);
+      try {
+        const sources = renderedIconMode === 'favicon'
+          ? await cachedFaviconSources(batch.map(link => link.url)).catch(() => ({})) : {};
+        if (!visible || selection !== groupVersion || version !== loadVersion) return;
+        const fragment = document.createDocumentFragment();
+        batch.forEach((node, offset) => {
+          fragment.appendChild(renderBookmark(node, renderedIconMode, group.id, next + offset, sources));
+        });
+        list.appendChild(fragment);
+        next += batch.length;
+        if (next === group.links.length) {
+          more.remove();
+          batchObserver?.disconnect();
+        }
+      } finally { pending = false; }
+    }
+    await appendBatch();
+    if (next < group.links.length && visible && version === loadVersion && selection === groupVersion) {
+      panel.appendChild(more);
+      more.addEventListener('click', appendBatch);
+      if (typeof IntersectionObserver === 'function') {
+        batchObserver = new IntersectionObserver(entries => {
+          if (entries.some(entry => entry.isIntersecting)) void appendBatch();
+        }, { root: panel, rootMargin: '80px 0px' });
+        batchObserver.observe(more);
+      }
+    }
   }
 
   tabs.addEventListener('keydown', (event) => {
@@ -295,7 +332,7 @@ function renderFolderView(groups) {
 
   treeEl.append(tabs, panel);
   const initial = Math.max(0, groups.findIndex((group) => group.key === selectedFolderKey));
-  showGroup(initial);
+  return showGroup(initial, false);
 }
 
 function notifyBookmarkChange() {
@@ -341,12 +378,24 @@ function showMessage(message) {
   countEl.textContent = '';
 }
 
-function scheduleReload() {
+function invalidateView() {
+  loaded = false;
+  loadVersion += 1;
   clearTimeout(reloadTimer);
-  reloadTimer = setTimeout(() => {
-    loaded = false;
-    loadBookmarks();
-  }, 80);
+  batchObserver?.disconnect();
+  batchObserver = null;
+}
+
+function scheduleReload() {
+  invalidateView();
+  if (visible) reloadTimer = setTimeout(loadBookmarks, 80);
+}
+
+export function setBookmarksVisible(show, initialSettings) {
+  visible = show;
+  if (show) return loadBookmarks(initialSettings);
+  invalidateView();
+  treeEl?.replaceChildren();
 }
 
 export function initBookmarks() {
@@ -372,14 +421,16 @@ export function initBookmarks() {
   }
 }
 
-export async function loadBookmarks() {
-  if (!treeEl || loaded) return;
+export async function loadBookmarks(initialSettings) {
+  if (!treeEl || !visible || loaded) return;
+  const version = ++loadVersion;
   loaded = true;
   treeEl.innerHTML = '';
   const [settings, savedFolderKey] = await Promise.all([
-    storage.getSettings(),
+    initialSettings || storage.getSettings(),
     storage.getSelectedBookmarkFolder(),
   ]);
+  if (version !== loadVersion) return;
   renderedIconMode = settings.iconMode;
   if (!selectedFolderKey) selectedFolderKey = savedFolderKey;
 
@@ -389,18 +440,16 @@ export async function loadBookmarks() {
   }
   try {
     const tree = await chrome.bookmarks.getTree();
+    if (version !== loadVersion) return;
     const groups = collectGroups(tree?.[0]?.children || []);
     const total = groups.reduce((sum, group) => sum + group.links.length, 0);
     if (!total) {
       showMessage('还没有书签。');
       return;
     }
-    renderedCachedSources = renderedIconMode === 'favicon'
-      ? await cachedFaviconSources(groups.flatMap((group) => group.links.map((link) => link.url)))
-      : {};
     countEl.textContent = `${total} 个 · ${groups.length} 个文件夹`;
-    renderFolderView(groups);
+    await renderFolderView(groups, version);
   } catch {
-    showMessage('书签加载失败。');
+    if (version === loadVersion) showMessage('书签加载失败。');
   }
 }
