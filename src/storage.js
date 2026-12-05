@@ -10,6 +10,7 @@
  */
 
 import { DEFAULT_SHORTCUTS, DEFAULT_SETTINGS } from './config.js';
+import { PINNED_ICON_CACHE, resetPinnedIconIndex } from './pinned-icon-cache.js';
 import { mergeCredentialSettings } from './credential-settings.js';
 
 /** Whether the chrome.storage.local backend is available. */
@@ -418,7 +419,14 @@ export async function clearCaches() {
     (key) => key.startsWith('nt_wallpaper_') || key.startsWith('nt_favicon_')
   );
   await rawRemove(keys);
-  return keys.length;
+  let iconCount = 0;
+  if (hasChrome && globalThis.caches && await caches.has(PINNED_ICON_CACHE)) {
+    const cache = await caches.open(PINNED_ICON_CACHE);
+    iconCount = (await cache.keys()).length;
+    await caches.delete(PINNED_ICON_CACHE);
+  }
+  resetPinnedIconIndex();
+  return keys.length + iconCount;
 }
 
 /** Return a portable backup object containing only user-owned configuration. */

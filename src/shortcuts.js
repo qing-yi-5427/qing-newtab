@@ -5,6 +5,7 @@
 
 import * as storage from './storage.js';
 import * as state from './state.js';
+import { loadPinnedIcon } from './pinned-icon-cache.js';
 import { SIZE_LIMITS } from './config.js';
 import {
   cachedFaviconSources,
@@ -360,7 +361,7 @@ function applyShortcutLayout(settings, resetScroll = false) {
   scheduleShortcutOverflow();
 }
 
-async function renderIcon(container, shortcut, iconMode = null, cachedSources = null) {
+async function renderIcon(container, shortcut, iconMode = null, cachedSources = null, pinned = true) {
   container.innerHTML = '';
   container.classList.toggle('transparent-icon', ['generated', 'outline'].includes(shortcut.iconKind));
   const token = {};
@@ -383,13 +384,13 @@ async function renderIcon(container, shortcut, iconMode = null, cachedSources = 
       cachedUrl,
       size: 40,
       minimumSourceSize: 96,
+      pinned,
       loading: 'eager',
     });
   };
   if (shortcut.icon) {
     const image = document.createElement('img');
     image.className = 'custom-icon';
-    image.src = shortcut.icon;
     image.alt = shortcut.name || '自定义图标';
     image.referrerPolicy = 'no-referrer';
     image.loading = 'eager';
@@ -398,6 +399,8 @@ async function renderIcon(container, shortcut, iconMode = null, cachedSources = 
       container.innerHTML = '';
       void renderAutomaticIcon();
     };
+    if (pinned) loadPinnedIcon(image, shortcut.icon);
+    else image.src = shortcut.icon;
     container.appendChild(image);
     return;
   }
@@ -749,7 +752,7 @@ async function syncEditorIcon() {
   if (!editorDraft) return;
   editorIconReset.classList.toggle('hidden', !editorDraft.icon && !editorDraft.iconRef && editorDraft.iconKind !== 'generated');
   await renderIcon(editorIconPreview, { ...editorDraft, name: editorName.value.trim(),
-    url: normalizeShortcutUrl(editorUrl.value) }, 'favicon');
+    url: normalizeShortcutUrl(editorUrl.value) }, 'favicon', null, false);
 }
 
 async function saveEditor() {

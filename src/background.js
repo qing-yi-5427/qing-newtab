@@ -1,4 +1,5 @@
 /** Serialize shared mutations and bind each web prompt to its destination tab. */
+import { rememberPinnedIcon } from './pinned-icon-worker.js';
 import { mergeCredentialSettings } from './credential-settings.js';
 import { WEB_CHAT_PROVIDERS, pendingPromptKey } from './web-chat.js';
 
@@ -80,6 +81,11 @@ export async function handleMessage(message, sender) {
 }
 
 chrome.runtime.onMessage.addListener((message, sender, respond) => {
+  if (message.type === 'remember-shortcut-icon') {
+    if (!isExtensionPage(sender)) return false;
+    rememberPinnedIcon(message.source).then(respond, () => respond(false));
+    return true;
+  }
   const task = queue.then(() => handleMessage(message, sender));
   queue = task.catch(() => {});
   task.then(respond, (error) => respond({ ok: false, error: error.message }));

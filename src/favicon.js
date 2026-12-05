@@ -11,6 +11,7 @@
  * URL overhead).
  */
 
+import { loadPinnedIcon } from './pinned-icon-cache.js';
 import { LETTER_PALETTE } from './config.js';
 import * as storage from './storage.js';
 
@@ -146,9 +147,7 @@ export function faviconCandidates(url) {
     const highResolutionOverride = HIGH_RES_ICON_OVERRIDES.get(host);
     if (highResolutionOverride) candidates.push(highResolutionOverride);
 
-    // Ask for the largest available official asset first. The browser keeps
-    // the response bytes in its HTTP cache; extension storage only remembers
-    // which URL succeeded, so raster icons are never re-scaled or re-encoded.
+    // Ask for the largest available official asset first. Pinned shortcuts also retain the successful image locally.
     candidates.push(
       `https://www.google.com/s2/favicons?domain_url=${encodeURIComponent(parsed.origin)}&sz=256`,
       `https://favicon.im/${encodeURIComponent(host)}?larger=true&throw-error-on-404=true`,
@@ -185,6 +184,7 @@ export function renderWebsiteIcon(container, {
   size = 40,
   minimumSourceSize = 64,
   loading = 'eager',
+  pinned = false,
 } = {}) {
   const host = hostFromUrl(url);
   const renderToken = {};
@@ -228,7 +228,7 @@ export function renderWebsiteIcon(container, {
       }
       nextImage.style.cssText = '';
       container.replaceChildren(nextImage);
-      if (!fromCache || cachedUrl !== nextImage.currentSrc) {
+      if (!fromCache) {
         persistLoadedIcon(host, source);
       }
     };
@@ -242,7 +242,8 @@ export function renderWebsiteIcon(container, {
       nextImage.style.cssText = 'position:absolute;inset:0;margin:auto;opacity:0;pointer-events:none';
       container.appendChild(nextImage);
     }
-    nextImage.src = source;
+    if (pinned) loadPinnedIcon(nextImage, source, minimumSourceSize);
+    else nextImage.src = source;
   };
 
   const tryNext = () => {
