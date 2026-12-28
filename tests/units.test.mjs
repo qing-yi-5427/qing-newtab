@@ -21,6 +21,7 @@ import {
   letterAvatarSVG,
   colorFor,
   faviconCandidates,
+  faviconCacheKey,
   fetchFaviconDataUrl,
   hostFromUrl,
   isPrivateIconHost,
@@ -141,7 +142,7 @@ test('favicon resolution keeps private hosts away from public icon services', ()
   assert.equal(isPrivateIconHost('github.com'), false);
   const candidates = faviconCandidates('http://192.168.1.10:8080/dashboard');
   assert.equal(candidates.some((url) => url.includes('favicon.im') || url.includes('google.com')), false);
-  assert.equal(candidates[0], 'http://192.168.1.10:8080/favicon.svg');
+  assert.equal(candidates[0], 'http://192.168.1.10:8080/dashboard/favicon.svg');
 });
 
 test('favicon resolution falls back from a subdomain to its parent domain', () => {
@@ -488,8 +489,14 @@ test('KEYS.wallpaper is keyed by local date (cache-by-date, decision ②)', () =
   assert.equal(KEYS.wallpaper('2024-12-31'), 'nt_wallpaper_2024-12-31');
 });
 
-test('KEYS.favicon is keyed by domain', () => {
-  assert.equal(KEYS.favicon('github.com'), 'nt_favicon_github.com');
+test('favicon hints separate schemes, ports and local app paths without duplicating credentials or queries', () => {
+  assert.equal(faviconCacheKey('https://www.example.com/a'), 'https://www.example.com');
+  assert.equal(faviconCacheKey('http://www.example.com/a'), 'http://www.example.com');
+  assert.equal(faviconCacheKey('http://user:pass@[::1]:8000/app/?token=1#section'), 'http://[::1]:8000/app/');
+  assert.notEqual(faviconCacheKey('http://nas.local:8000/'), faviconCacheKey('http://nas.local:8001/'));
+  assert.notEqual(faviconCacheKey('https://box.home.arpa/docker/'), faviconCacheKey('https://box.home.arpa/film/'));
+  assert.equal(faviconCacheKey('file:///not-a-site'), '');
+  assert.ok(faviconCandidates('https://box.example.com:8443/ui/').every(s => s.startsWith('https://box.example.com:8443/ui/')));
 });
 
 test('favicon sources persist and can be read in one batch', async () => {

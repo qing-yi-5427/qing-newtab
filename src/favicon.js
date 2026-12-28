@@ -70,7 +70,24 @@ export function isPrivateIconHost(hostname) {
   const host = String(hostname || '').toLowerCase().replace(/^\[|\]$/g, '');
   return !host.includes('.')
     || isIpAddress(host)
-    || ['.local', '.lan', '.internal', '.home', '.localhost'].some((suffix) => host.endsWith(suffix));
+    || ['.local', '.lan', '.internal', '.home', '.home.arpa', '.localhost'].some((suffix) => host.endsWith(suffix));
+}
+
+function usesServiceIcons(url) {
+  return Boolean(url.port) || isPrivateIconHost(url.hostname);
+}
+
+// A NAS may host several apps on one port as well as on several ports.
+// Only site-owned fallback URLs are saved for such pages, so routing queries,
+// fragments and credentials need not be copied to the cache.
+export function faviconCacheKey(url) {
+  try {
+    const page = new URL(url);
+    if (!['https:', 'http:'].includes(page.protocol)) return '';
+    return usesServiceIcons(page) ? page.origin + page.pathname : page.origin;
+  } catch {
+    return '';
+  }
 }
 
 function browserFaviconUrl(pageUrl) {
@@ -79,20 +96,21 @@ function browserFaviconUrl(pageUrl) {
     const iconUrl = new URL(chrome.runtime.getURL('/_favicon/'));
     iconUrl.searchParams.set('pageUrl', pageUrl);
     iconUrl.searchParams.set('size', '128');
+    iconUrl.searchParams.set('fallbackToHost', '0');
     return iconUrl.href;
   } catch {
     return '';
   }
 }
 
-function siteIconCandidates(origin) {
+function siteIconCandidates(base) {
   return [
-    `${origin}/favicon.svg`,
-    `${origin}/favicon-192x192.png`,
-    `${origin}/apple-touch-icon.png`,
-    `${origin}/favicon-96x96.png`,
-    `${origin}/favicon.png`,
-    `${origin}/favicon.ico`,
+    `${base}/favicon.svg`,
+    `${base}/favicon-192x192.png`,
+    `${base}/apple-touch-icon.png`,
+    `${base}/favicon-96x96.png`,
+    `${base}/favicon.png`,
+    `${base}/favicon.ico`,
   ];
 }
 
@@ -132,16 +150,24 @@ export function letterAvatarSVG(name, size = 40, { transparent = false } = {}) {
  * @param {string} url
  * @returns {string[]}
  */
-export function faviconCandidates(url) {
+export function faviconCandidates(url, { preferPageIcon = false } = {}) {
   try {
     const parsed = new URL(url);
     if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') return [];
     const host = parsed.hostname.toLowerCase().replace(/^www\./, '');
     const candidates = [];
-    const browserIcon = browserFaviconUrl(parsed.href);
-    if (isPrivateIconHost(host)) {
+    const service = usesServiceIcons(parsed);
+    if (service || preferPageIcon) {
+      parsed.username = '';
+      parsed.password = '';
+      const browserIcon = browserFaviconUrl(parsed.href);
       if (browserIcon) candidates.push(browserIcon);
-      return [...candidates, ...siteIconCandidates(parsed.origin)];
+    }
+    if (service) {
+      // For reverse-proxied apps, an icon at the server root can belong to
+      // a different service. Look alongside the bookmarked app instead.
+      const directory = parsed.pathname.replace(/\/[^/]+\.[^/]+$/, '/').replace(/\/$/, '');
+      return [...candidates, ...siteIconCandidates(parsed.origin + directory)];
     }
 
     const highResolutionOverride = HIGH_RES_ICON_OVERRIDES.get(host);
@@ -171,8 +197,36 @@ export function faviconCandidates(url) {
   }
 }
 
-function persistLoadedIcon(host, source) {
-  void storage.setCachedFavicon(host, source).catch(() => {});
+// Edge returns a decoded stock image for an unknown page. Compare against
+// the current browser's own missing-icon image, preserving genuine small icons.
+let missingBrowserIcon;
+let missingIconTheme;
+function iconPixels(image) {
+  const canvas = document.createElement('canvas');
+  canvas.width = image.naturalWidth;
+  canvas.height = image.naturalHeight;
+  const context = canvas.getContext('2d', { willReadFrequently: true });
+  context.drawImage(image, 0, 0);
+  return new Uint32Array(context.getImageData(0, 0, canvas.width, canvas.height).data.buffer);
+}
+
+async function isMissingBrowserIcon(image) {
+  try {
+    const dark = globalThis.matchMedia?.('(prefers-color-scheme: dark)').matches;
+    if (!missingBrowserIcon || missingIconTheme !== dark) {
+      missingIconTheme = dark;
+      const sample = new Image();
+      sample.src = browserFaviconUrl('https://missing-favicon.invalid/');
+      missingBrowserIcon = sample.decode().then(() => ({
+        width: sample.naturalWidth, height: sample.naturalHeight, pixels: iconPixels(sample),
+      }));
+    }
+    const sample = await missingBrowserIcon;
+    return image.naturalWidth === sample.width && image.naturalHeight === sample.height
+      && iconPixels(image).every((pixel, index) => pixel === sample.pixels[index]);
+  } catch {
+    return true;
+  }
 }
 
 /** Load a website icon, preferring the source that succeeded on a previous tab. */
@@ -185,6 +239,7 @@ export function renderWebsiteIcon(container, {
   minimumSourceSize = 64,
   loading = 'eager',
   pinned = false,
+  preferPageIcon = false,
 } = {}) {
   const host = hostFromUrl(url);
   const renderToken = {};
@@ -199,9 +254,23 @@ export function renderWebsiteIcon(container, {
     return;
   }
 
-  const candidates = faviconCandidates(url).filter((candidate) => candidate !== cachedUrl);
+  const cacheKey = faviconCacheKey(url);
+  const candidates = faviconCandidates(url, { preferPageIcon });
+  const browserSource = candidates[0]?.startsWith('chrome-extension://') ? candidates[0] : null;
+  const sitePrefix = preferPageIcon ? new URL(url).origin + '/' : null;
+  // Try the exact browser page first: a visit may have discovered a better
+  // icon since the fallback was saved. Ignore hints from another service.
+  const savedIndex = candidates.indexOf(cachedUrl);
+  if (savedIndex >= 0 && cachedUrl !== browserSource) {
+    candidates.splice(savedIndex, 1);
+    candidates.splice(browserSource ? 1 : 0, 0, cachedUrl);
+  }
   let candidateIndex = -1;
   const loadSource = (source, fromCache = false) => {
+    // A site's actual 16px favicon fits a bookmark, including when Edge has
+    // it locally. Keep the quality threshold for third-party search results.
+    const requiredSize = preferPageIcon && (source === browserSource || source.startsWith(sitePrefix))
+      ? Math.min(minimumSourceSize, 16) : minimumSourceSize;
     const nextImage = document.createElement('img');
     nextImage.className = 'site-icon';
     nextImage.alt = label || '网站图标';
@@ -211,16 +280,19 @@ export function renderWebsiteIcon(container, {
     nextImage.onerror = () => {
       if (container.iconRenderToken !== renderToken) return;
       if (fromCache) {
-        void storage.removeCachedFavicon(host).catch(() => {});
+        void storage.removeCachedFavicon(cacheKey).catch(() => {});
         showLetter();
       }
       tryNext();
     };
-    nextImage.onload = () => {
+    nextImage.onload = async () => {
       if (container.iconRenderToken !== renderToken) return;
-      if (nextImage.naturalWidth < minimumSourceSize || nextImage.naturalHeight < minimumSourceSize) {
+      const rejected = nextImage.naturalWidth < requiredSize || nextImage.naturalHeight < requiredSize
+        || (source === browserSource && await isMissingBrowserIcon(nextImage));
+      if (container.iconRenderToken !== renderToken) return;
+      if (rejected) {
         if (fromCache) {
-          void storage.removeCachedFavicon(host).catch(() => {});
+          void storage.removeCachedFavicon(cacheKey).catch(() => {});
           showLetter();
         }
         tryNext();
@@ -228,8 +300,8 @@ export function renderWebsiteIcon(container, {
       }
       nextImage.style.cssText = '';
       container.replaceChildren(nextImage);
-      if (!fromCache) {
-        persistLoadedIcon(host, source);
+      if (!fromCache && source !== browserSource) {
+        void storage.setCachedFavicon(cacheKey, source).catch(() => {});
       }
     };
     if (fromCache) {
@@ -242,7 +314,7 @@ export function renderWebsiteIcon(container, {
       nextImage.style.cssText = 'position:absolute;inset:0;margin:auto;opacity:0;pointer-events:none';
       container.appendChild(nextImage);
     }
-    if (pinned) loadPinnedIcon(nextImage, source, minimumSourceSize);
+    if (pinned) loadPinnedIcon(nextImage, source, requiredSize);
     else nextImage.src = source;
   };
 
@@ -253,20 +325,17 @@ export function renderWebsiteIcon(container, {
       showLetter();
       return;
     }
-    loadSource(candidates[candidateIndex]);
+    const source = candidates[candidateIndex];
+    loadSource(source, source === cachedUrl);
   };
 
-  if (cachedUrl) loadSource(cachedUrl, true);
-  else {
-    showLetter();
-    tryNext();
-  }
+  showLetter();
+  tryNext();
 }
 
 /** Batch-load cached sources for a set of page URLs. */
 export async function cachedFaviconSources(urls) {
-  const hosts = [...new Set((urls || []).map(hostFromUrl).filter(Boolean))];
-  return storage.getCachedFavicons(hosts);
+  return storage.getCachedFavicons((urls || []).map(faviconCacheKey));
 }
 
 /** Backward-compatible helper returning the preferred high-resolution icon. */

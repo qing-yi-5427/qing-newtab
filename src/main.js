@@ -12,7 +12,6 @@ import { initSettings, applyTheme } from './settings.js';
 import { initContextMenu } from './context-menu.js';
 import { initAssistant } from './assistant.js';
 import { initToast } from './toast.js';
-import { initHomeCustomization } from './home-customization.js';
 import { initHomeLayout } from './layout.js';
 
 /** Application bootstrap. */
@@ -35,7 +34,6 @@ async function main() {
   initBookmarkEditor();
   initSettings();
   initContextMenu();
-  initHomeCustomization();
 
   // Reflect settings and shortcut changes from other new-tab pages.
   if (typeof chrome !== 'undefined') chrome.storage?.onChanged?.addListener((changes, area) => {

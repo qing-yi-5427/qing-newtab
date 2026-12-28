@@ -26,5 +26,5 @@
 
 ## 导入和本地搜索
 
-- `npm run test:browser:migration` 从首页的自定义入口选择 iTab 文件，检查取消、分组合并、内网书签、重复导入和整组打开。
+- `npm run test:browser:migration` 在首页右键打开「设置 → 数据管理 → 从 iTab 导入」，检查取消、分组合并、内网书签、重复导入和整组打开。
 - `npm run test:browser:search` 检查快捷方式分页的实际图标请求数、书签首次加载与拖动、隐藏面板的变更，以及拼音搜索和快速回车。

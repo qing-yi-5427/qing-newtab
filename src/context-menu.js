@@ -189,7 +189,7 @@ export function initContextMenu() {
   });
   importBackupButton.addEventListener('click', () => {
     closeMenu();
-    document.getElementById('settings-import-file').click();
+    document.getElementById('settings-import').click();
   });
 
   document.addEventListener('click', (event) => {

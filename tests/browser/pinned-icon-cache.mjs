@@ -79,8 +79,8 @@ try {
   await seeIcons(refreshed, 144);
   assert.ok(requests.includes(changed), 'replacing an icon uses the new source while the old copy still exists');
   await refreshed.waitForFunction(async source => !!(await caches.match(source, { cacheName: 'qing-pinned-icons-v1' })), changed);
-  await offline.locator('#home-customize summary').click();
-  await offline.locator('#home-customize-settings').click();
+  await offline.locator('#tab-shortcuts').click({ button: 'right' });
+  await offline.locator('#context-settings').click();
   await offline.locator('#settings-tab-data').click();
   await offline.locator('#settings-clear-cache').click();
   await offline.waitForFunction(() => document.querySelector('#data-status')?.textContent.includes('已清理'));

@@ -127,6 +127,7 @@ export function initSettings() {
   const customInput = document.getElementById('custom-engine-input');
   const exportBtn = document.getElementById('settings-export');
   const importBtn = document.getElementById('settings-import');
+  const importITabBtn = document.getElementById('settings-import-itab');
   const importFile = document.getElementById('settings-import-file');
   const clearCacheBtn = document.getElementById('settings-clear-cache');
   const syncBtn = document.getElementById('settings-sync');
@@ -274,17 +275,12 @@ export function initSettings() {
     dataStatus.classList.toggle('error', isError);
   }
 
-  let homePicker = false;
-  let itabOnly = false;
-  importFile.addEventListener('click', () => { itabOnly = homePicker; });
-
-  async function open(tab = 'shortcuts') {
+  async function open() {
     resetPosition();
-    const active = document.activeElement;
-    lastFocused = active?.closest('#home-customize') ? document.querySelector('#home-customize summary') : active;
+    lastFocused = document.activeElement;
     modal.classList.remove('hidden');
     document.getElementById('page-toast')?.classList.add('hidden');
-    selectTab(tab);
+    selectTab('shortcuts');
     setSaveStatus('正在读取设置…');
     try {
       const [settings, customWallpaper] = await Promise.all([storage.getSettings(), storage.getCustomWallpaper()]);
@@ -293,19 +289,13 @@ export function initSettings() {
       wallpaperDraft = undefined;
       syncControls(settings);
       setDataStatus('');
-      document.getElementById('settings-tab-' + tab)?.focus();
+      document.getElementById('settings-tab-shortcuts').focus();
       await refreshSyncFeedback();
     } catch {
       setSaveStatus('设置读取失败，请关闭后重试。', true);
     }
   }
   openSettingsDialog = open;
-  document.getElementById('home-customize-settings')?.addEventListener('click', () => void open());
-  document.getElementById('home-import-itab')?.addEventListener('click', () => {
-    void open('data');
-    homePicker = true;
-    try { importFile.click(); } finally { homePicker = false; }
-  });
   function close() {
     if (busy || imageLoading) return;
     modal.classList.add('hidden');
@@ -448,7 +438,14 @@ export function initSettings() {
     }
   });
 
-  importBtn.addEventListener('click', () => { if (allowDataAction()) importFile.click(); });
+  let itabOnly = false;
+  function chooseImportFile(requireITab) {
+    if (!allowDataAction()) return;
+    itabOnly = requireITab;
+    importFile.click();
+  }
+  importBtn.addEventListener('click', () => chooseImportFile(false));
+  importITabBtn.addEventListener('click', () => chooseImportFile(true));
   importFile.addEventListener('change', async () => {
     if (!allowDataAction()) return;
     const file = importFile.files?.[0];
@@ -467,7 +464,7 @@ export function initSettings() {
         }
         return;
       }
-      if (itabOnly) throw new Error('请选择 iTab 备份。恢复本插件备份请从「设置 → 数据」进入。');
+      if (itabOnly) throw new Error('请选择 iTab 备份。恢复 qing-newtab 备份请点击「导入设置」。');
       if (!backup?.settings || typeof backup.settings !== 'object' || Array.isArray(backup.settings)
           || !Array.isArray(backup.shortcuts) || (backup.schemaVersion && ![1, 2].includes(backup.schemaVersion))) {
         throw new Error('备份格式或版本无效。');

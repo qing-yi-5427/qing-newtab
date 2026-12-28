@@ -14,13 +14,6 @@
   <div id="wallpaper"></div>
   <div id="overlay"></div>
   <div id="scrim"></div>
-  <details id="home-customize">
-    <summary>自定义</summary>
-    <div class="home-customize-actions">
-      <button id="home-customize-settings" type="button">设置</button>
-      <button id="home-import-itab" type="button">从 iTab 导入</button>
-    </div>
-  </details>
 
   <main id="content">
     <section id="clock-section">
@@ -312,7 +305,16 @@
       <button type="button" id="sync-keep-local" class="secondary-btn">保留本机快捷方式</button>
       <button type="button" id="sync-use-remote" class="secondary-btn">使用云端快捷方式</button>
     </div><p class="settings-note">同步普通设置和快捷方式（包含其中的内网网址）。密钥、自定义壁纸和本地图标图片不会同步。</p></div>
-  <div class="settings-card"><h5>备份与恢复</h5><div class="data-actions"><button id="settings-export" class="secondary-btn" type="button">导出设置</button><button id="settings-import" class="secondary-btn" type="button">导入设置</button><button id="settings-restore-snapshot" class="secondary-btn" type="button">恢复上一次变更</button><input id="settings-import-file" type="file" hidden=""></div><p class="settings-note">qing-newtab 备份用于恢复配置。iTab 备份可预览并选择分组合并到快捷方式。</p></div>
+  <div class="settings-card"><h5>备份与恢复</h5>
+    <div class="data-actions">
+      <button id="settings-export" class="secondary-btn" type="button">导出设置</button>
+      <button id="settings-import" class="secondary-btn" type="button">导入设置</button>
+      <button id="settings-restore-snapshot" class="secondary-btn" type="button">恢复上一次变更</button>
+      <button id="settings-import-itab" class="secondary-btn" type="button">从 iTab 导入</button>
+      <input id="settings-import-file" type="file" hidden>
+    </div>
+    <p class="settings-note">qing-newtab 备份用于恢复配置。iTab 备份可预览并选择分组合并到快捷方式。</p>
+  </div>
   <div class="settings-card"><h5>本地缓存</h5><button id="settings-clear-cache" class="secondary-btn" type="button">清理缓存</button><p class="settings-note">保留设置，仅清理图片缓存。</p></div><p id="data-status" class="data-status" role="status" aria-live="polite"></p></section></div>
     </div>
     <footer class="settings-footer"><p id="settings-save-status" role="status" aria-live="polite">修改后点击保存，取消不保留更改。</p><div class="settings-footer-actions"><button id="settings-cancel" class="secondary-btn" type="button">取消</button><button id="settings-done" type="button">保存并关闭</button></div></footer>

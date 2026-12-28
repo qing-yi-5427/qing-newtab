@@ -17,7 +17,7 @@ import { mergeCredentialSettings } from './credential-settings.js';
 const hasChrome =
   typeof chrome !== 'undefined' && !!(chrome.storage && chrome.storage.local);
 let faviconPruneTimer = null;
-const FAVICON_CACHE_VERSION = 4;
+const FAVICON_CACHE_VERSION = 5;
 const SNAPSHOT_LIMIT = 6;
 const hasSync = hasChrome && !!chrome.storage.sync;
 let syncTimer = null;
@@ -146,7 +146,7 @@ export const KEYS = {
   /** Wallpaper cached by local date string (YYYY-MM-DD). */
   wallpaper: (date) => `nt_wallpaper_${date}`,
   /** Successful favicon source cached by domain. */
-  favicon: (domain) => `nt_favicon_${domain}`,
+  favicon: (scope) => `nt_favicon_${scope}`,
 };
 
 // ---------------------------------------------------------------------------
@@ -363,18 +363,18 @@ export async function setCachedWallpaper(date, url) {
 }
 
 // ---------------------------------------------------------------------------
-// Favicon cache (by domain)
+// Favicon cache (by site or service page)
 // ---------------------------------------------------------------------------
 
-export async function getCachedFavicon(domain) {
-  const cached = await rawGet(KEYS.favicon(domain), null);
+export async function getCachedFavicon(scope) {
+  const cached = await rawGet(KEYS.favicon(scope), null);
   return cached?.version === FAVICON_CACHE_VERSION && typeof cached.url === 'string'
     ? cached.url : null;
 }
 
-export async function setCachedFavicon(domain, url) {
-  if (!domain || !url) return;
-  await rawSet(KEYS.favicon(domain), {
+export async function setCachedFavicon(scope, url) {
+  if (!scope || !url) return;
+  await rawSet(KEYS.favicon(scope), {
     url,
     version: FAVICON_CACHE_VERSION,
     cachedAt: Date.now(),
@@ -389,27 +389,27 @@ export async function setCachedFavicon(domain, url) {
 }
 
 /** Read only the requested favicon keys in one storage operation. */
-export async function getCachedFavicons(domains) {
-  const uniqueDomains = [...new Set((domains || []).filter(Boolean))];
-  if (!uniqueDomains.length) return {};
-  const keys = uniqueDomains.map(KEYS.favicon);
+export async function getCachedFavicons(scopes) {
+  const uniqueScopes = [...new Set((scopes || []).filter(Boolean))];
+  if (!uniqueScopes.length) return {};
+  const keys = uniqueScopes.map(KEYS.favicon);
   let values;
   if (hasChrome) {
     values = await chrome.storage.local.get(keys);
   } else {
     values = Object.fromEntries(await Promise.all(keys.map(async (key) => [key, await rawGet(key, null)])));
   }
-  return Object.fromEntries(uniqueDomains.map((domain) => {
-    const cached = values[KEYS.favicon(domain)];
+  return Object.fromEntries(uniqueScopes.map((scope) => {
+    const cached = values[KEYS.favicon(scope)];
     const url = cached?.version === FAVICON_CACHE_VERSION && typeof cached.url === 'string'
       ? cached.url : null;
-    return [domain, url];
+    return [scope, url];
   }));
 }
 
-export async function removeCachedFavicon(domain) {
-  if (!domain) return;
-  await rawRemove([KEYS.favicon(domain)]);
+export async function removeCachedFavicon(scope) {
+  if (!scope) return;
+  await rawRemove([KEYS.favicon(scope)]);
 }
 
 /** Remove wallpaper/favicon caches without touching user settings or shortcuts. */

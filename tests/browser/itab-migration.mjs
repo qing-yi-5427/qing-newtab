@@ -18,14 +18,7 @@ try {
   await context.route(/^https?:/, route => route.abort());
   const page = await context.newPage();
   await page.goto('edge://newtab/');
-  const trigger = page.locator('#home-customize summary');
-  await trigger.focus();
-  await page.keyboard.press('Enter');
-  await page.keyboard.press('Tab');
-  assert.equal(await page.locator(':focus').getAttribute('id'), 'home-customize-settings');
-  await page.keyboard.press('Enter');
-  await page.locator('#settings-modal:not(.hidden)').waitFor();
-  await page.locator('#settings-cancel').click();
+  assert.equal(await page.locator('#home-customize').count(), 0);
   const file = {
     name: 'itab.json', mimeType: 'application/json',
     buffer: Buffer.from(JSON.stringify({ navConfig: [
@@ -37,9 +30,11 @@ try {
     ] })),
   };
   async function preview() {
-    await trigger.click();
+    await page.locator('body').click({ button: 'right', position: { x: 8, y: 8 } });
+    await page.locator('#context-settings').press('Enter');
+    await page.locator('#settings-tab-data').click();
     const pending = page.waitForEvent('filechooser');
-    await page.locator('#home-import-itab').click();
+    await page.getByRole('button', { name: '从 iTab 导入', exact: true }).press('Enter');
     await (await pending).setFiles(file);
     await page.locator('#itab-preview[open]').waitFor();
   }

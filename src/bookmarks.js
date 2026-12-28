@@ -4,6 +4,7 @@ import * as storage from './storage.js';
 import * as state from './state.js';
 import {
   cachedFaviconSources,
+  faviconCacheKey,
   hostFromUrl,
   renderWebsiteIcon,
 } from './favicon.js';
@@ -36,9 +37,10 @@ function renderIcon(container, url, name, iconMode, cachedSources) {
     url,
     label,
     iconMode,
-    cachedUrl: cachedSources[hostFromUrl(url)],
+    cachedUrl: cachedSources[faviconCacheKey(url)],
     size: 18,
     minimumSourceSize: 32,
+    preferPageIcon: true,
     loading: 'lazy',
   });
 }

@@ -9,6 +9,7 @@ import { loadPinnedIcon } from './pinned-icon-cache.js';
 import { SIZE_LIMITS } from './config.js';
 import {
   cachedFaviconSources,
+  faviconCacheKey,
   letterAvatarSVG,
   hostFromUrl,
   renderWebsiteIcon,
@@ -372,10 +373,10 @@ async function renderIcon(container, shortcut, iconMode = null, cachedSources = 
   }
   const renderAutomaticIcon = async () => {
     const mode = iconMode || (await state.getDisplaySettings()).iconMode;
-    const host = hostFromUrl(shortcut.url);
+    const cacheKey = faviconCacheKey(shortcut.url);
     const cachedUrl = cachedSources
-      ? cachedSources[host]
-      : await storage.getCachedFavicon(host);
+      ? cachedSources[cacheKey]
+      : await storage.getCachedFavicon(cacheKey);
     if (container.iconRenderToken !== token) return;
     renderWebsiteIcon(container, {
       url: shortcut.url,

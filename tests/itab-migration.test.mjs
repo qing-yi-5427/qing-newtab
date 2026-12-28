@@ -4,7 +4,6 @@ import { readFile } from 'node:fs/promises';
 import { JSDOM } from 'jsdom';
 import { readITabGroups, planITabImport, isLocalNetworkUrl } from '../src/itab-import.js';
 import { folderLaunchUrls, openFolderUrls } from '../src/folder-launch.js';
-import { initHomeCustomization } from '../src/home-customization.js';
 import { runITabImport } from '../src/itab-import-ui.js';
 import { getShortcuts, saveShortcuts } from '../src/storage.js';
 
@@ -76,12 +75,6 @@ test('preview cancel does not write; partial bookmark failures can be resumed wi
   ] }] });
   const wait = () => new Promise(resolve => setImmediate(resolve));
   const get = id => document.getElementById(id);
-  initHomeCustomization();
-  const home = get('home-customize');
-  home.open = true;
-  home.querySelector('summary').dispatchEvent(new dom.window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
-  assert.equal(home.open, false);
-  assert.equal(document.activeElement, home.querySelector('summary'));
   const original = [link('保留', 'https://old.example/')];
   await saveShortcuts(original);
   const cancelled = runITabImport(groups);
