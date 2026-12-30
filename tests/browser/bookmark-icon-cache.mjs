@@ -1,4 +1,4 @@
-/** Real Edge bookmarks on loopback servers, including an icon learned by Edge itself. */
+/** Browser bookmarks on loopback servers, including an icon learned by the browser. */
 import assert from 'node:assert/strict';
 import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import { createServer } from 'node:http';
@@ -76,7 +76,7 @@ try {
     });
   }, { sites, host });
   const page = await context.newPage();
-  await page.goto('edge://newtab/');
+  await page.goto('chrome://newtab/');
   for (let load = 0; load < 2; load++) {
     if (load) await page.reload();
     await page.waitForFunction(sites => sites.every(site => {

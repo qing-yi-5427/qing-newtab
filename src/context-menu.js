@@ -12,7 +12,7 @@ import {
 } from './shortcuts.js';
 import { openSettings } from './settings.js';
 import { showToast } from './toast.js';
-import { BROWSER_PAGES, openBrowserPage } from './browser-pages.js';
+import { BROWSER_PAGES, browserPageUrl, openBrowserPage } from './browser-pages.js';
 import { removeBookmarkNode } from './bookmarks.js';
 import { openBookmarkEditor } from './bookmark-editor.js';
 
@@ -143,6 +143,11 @@ export function initContextMenu() {
     const item = targetBookmark;
     closeMenu();
     if (!item?.url) return;
+    const toolUrl = browserPageUrl(item.url);
+    if (toolUrl) {
+      void openBrowserPage(toolUrl, { newTab: true });
+      return;
+    }
     if (typeof chrome !== 'undefined' && chrome.tabs?.create) {
       void Promise.resolve(chrome.tabs.create({ url: item.url }))
         .catch(() => showToast('无法打开书签。', true));
@@ -174,9 +179,7 @@ export function initContextMenu() {
   Object.keys(BROWSER_PAGES).forEach((name) => {
     document.getElementById(`context-${name}`).addEventListener('click', () => {
       closeMenu();
-      void openBrowserPage(name).then((opened) => {
-        if (!opened) showToast('无法打开浏览器页面。', true);
-      });
+      void openBrowserPage(name);
     });
   });
   settingsButton.addEventListener('click', () => {

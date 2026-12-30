@@ -1,4 +1,4 @@
-/** Run against an isolated Edge profile. All remote requests are blocked. */
+/** Run against an isolated browser profile. All remote requests are blocked. */
 import assert from 'node:assert/strict';
 import { mkdtemp, mkdir, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -22,7 +22,7 @@ try {
   const page = await context.newPage();
   const errors = [];
   page.on('pageerror', (error) => errors.push(error.message));
-  await page.goto('edge://newtab/');
+  await page.goto('chrome://newtab/');
   await page.locator('.shortcut-item').first().waitFor();
   // Use seven items so the last row is incomplete and its centering is measurable.
   await page.evaluate(async () => {
@@ -222,7 +222,7 @@ try {
   await page.locator('#settings-modal').press('Escape');
   await page.locator('#settings-modal').waitFor({ state: 'hidden' });
   assert.deepEqual(errors, []);
-  console.log(`PASS: real Edge settings save/cancel/retry, exact gaps, centering, persistence, validation, cross-tab edits, missing worker, live slider previews, vertical positioning, cancellation rollback and narrow-screen actions. Screenshots: ${artifacts}`);
+  console.log(`PASS: browser settings save/cancel/retry, exact gaps, centering, persistence, validation, cross-tab edits, missing worker, live slider previews, vertical positioning, cancellation rollback and narrow-screen actions. Screenshots: ${artifacts}`);
 } finally {
   if (context) await context.close();
   await rm(profile, { recursive: true, force: true });

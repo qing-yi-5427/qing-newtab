@@ -1,4 +1,4 @@
-/** Real Edge regressions; uses an isolated profile and blocks remote requests. */
+/** Browser regressions; uses an isolated profile and blocks remote requests. */
 import assert from 'node:assert/strict';
 import { mkdtemp, mkdir, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -20,7 +20,7 @@ try {
   const page = await context.newPage();
   const errors = [];
   page.on('pageerror', error => errors.push(error.message));
-  await page.goto('edge://newtab/');
+  await page.goto('chrome://newtab/');
   await page.locator('.shortcut-item').first().waitFor();
   const shortcuts = count => Array.from({ length: count }, (_, i) => ({ name: `Icon ${i + 1}`, url: `https://example.com/${i}` }));
   const read = () => page.evaluate(async () => (await chrome.storage.local.get('nt_shortcuts')).nt_shortcuts);
@@ -128,7 +128,7 @@ try {
 
   // A second tab shifts the array while an editor remains open.
   const other = await context.newPage();
-  await other.goto('edge://newtab/');
+  await other.goto('chrome://newtab/');
   await other.locator('.shortcut-item').first().waitFor();
   for (const action of ['save', 'delete']) {
     await seed(3);

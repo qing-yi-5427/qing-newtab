@@ -1,4 +1,4 @@
-/** Real Edge regressions; uses an isolated profile and blocks remote requests. */
+/** Browser regressions; uses an isolated profile and blocks remote requests. */
 import assert from 'node:assert/strict';
 import { mkdtemp, mkdir, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -20,7 +20,7 @@ try {
   const page = await context.newPage();
   const errors = [];
   page.on('pageerror', error => errors.push(error.message));
-  await page.goto('edge://newtab/');
+  await page.goto('chrome://newtab/');
   await page.locator('.shortcut-item').first().waitFor();
   const items = ['A', 'B', 'C'].map(name => ({ name, url: `https://${name.toLowerCase()}.example/` }));
   const folder = (name, children) => ({ type: 'folder', name, children });
@@ -50,7 +50,7 @@ try {
   await children.nth(0).dragTo(page.locator('#shortcut-folder-modal'), { targetPosition: { x: 10, y: 10 } });
   await names(['C', 'A', 'B']);
   await page.locator('#shortcut-folder-modal').waitFor({ state: 'hidden' });
-  const other = await context.newPage(); await other.goto('edge://newtab/');
+  const other = await context.newPage(); await other.goto('chrome://newtab/');
   await other.locator('.shortcut-item').first().waitFor();
   const f = folder('First', items.slice(0, 2));
   const g = folder('Second', items.slice(1));

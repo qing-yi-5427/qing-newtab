@@ -1,4 +1,4 @@
-/** Real Edge regressions; uses an isolated profile and blocks remote requests. */
+/** Browser regressions; uses an isolated profile and blocks remote requests. */
 import assert from 'node:assert/strict';
 import { mkdtemp, mkdir, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -20,7 +20,7 @@ try {
   const page = await context.newPage();
   const errors = [];
   page.on('pageerror', error => errors.push(error.message));
-  await page.goto('edge://newtab/');
+  await page.goto('chrome://newtab/');
   await page.locator('.shortcut-item').first().waitFor();
   const svg = '<svg xmlns="http://www.w3.org/2000/svg" width="128" height="128"><rect x="20" y="20" width="88" height="88" rx="18" fill="white"/></svg>';
   await context.route('https://preview.example/**', route => route.fulfill({ contentType: 'image/svg+xml', body: svg }));

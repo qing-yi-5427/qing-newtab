@@ -14,7 +14,7 @@ import {
   initLocalSearchInvalidation,
   searchLocalItems,
 } from './local-search.js';
-import { openBrowserPage } from './browser-pages.js';
+import { browserPageUrl, openBrowserPage } from './browser-pages.js';
 
 const SWITCH_ID = 'engine-switch';
 const MENU_ID = 'engine-menu';
@@ -89,8 +89,8 @@ export function initSearch(initialSettings = DEFAULT_SETTINGS) {
 
   async function openResult(item) {
     hideLocalResults();
-    if (item.type === 'browser') {
-      await openBrowserPage(item.action);
+    if (item.type === 'browser' || browserPageUrl(item.url)) {
+      await openBrowserPage(item.action || item.url);
       return;
     }
     window.location.href = item.url;
@@ -160,6 +160,11 @@ export function initSearch(initialSettings = DEFAULT_SETTINGS) {
       const q = input.value.trim();
       if (!q) return;
       hideLocalResults();
+      const toolUrl = browserPageUrl(q);
+      if (toolUrl) {
+        void openBrowserPage(toolUrl);
+        return;
+      }
       if (isUrl(q)) {
         window.location.href = /^https?:\/\//i.test(q) ? q : 'https://' + q;
         return;

@@ -3,11 +3,12 @@
   "version": "1.16.2",
   "private": true,
   "type": "module",
-  "description": "简洁、轻量的 Edge 新标签页扩展。",
+  "description": "适用于 Edge 和 Chrome 的轻量新标签页扩展。",
   "scripts": {
     "build": "node build.mjs",
     "test": "node --test tests/*.test.mjs",
     "check": "npm run build && npm run test",
+    "test:browser:pages": "npm run build && node tests/browser/browser-pages.mjs",
     "test:browser:shortcuts": "npm run build && node tests/browser/shortcuts.mjs",
     "test:browser:folders": "npm run build && node tests/browser/shortcut-folders.mjs",
     "test:browser:bookmark-icons": "npm run build && node tests/browser/bookmark-icon-cache.mjs",

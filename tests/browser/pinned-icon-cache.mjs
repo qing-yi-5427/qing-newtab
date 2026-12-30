@@ -1,4 +1,4 @@
-/** Prove that pinned icons survive an Edge restart without HTTP cache or network. */
+/** Prove that pinned icons survive a browser restart without HTTP cache or network. */
 import assert from 'node:assert/strict';
 import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import os from 'node:os';
@@ -36,7 +36,7 @@ async function launch() {
 }
 async function openHome() {
   const page = await context.newPage();
-  await page.goto('edge://newtab/');
+  await page.goto('chrome://newtab/');
   return page;
 }
 async function seeIcons(page, customWidth = 128) {
@@ -86,7 +86,7 @@ try {
   await offline.waitForFunction(() => document.querySelector('#data-status')?.textContent.includes('已清理'));
   assert.equal(await offline.evaluate(() => caches.has('qing-pinned-icons-v1')), false);
   assert.deepEqual(await nextWorker.evaluate(async () => (await chrome.storage.local.get('nt_shortcuts')).nt_shortcuts), edited);
-  console.log('Passed Edge: automatic and imported icons survive restart and HTTP cache clearing, zero offline requests, settings cleanup and replacement.');
+  console.log('Passed: automatic and imported icons survive restart and HTTP cache clearing, zero offline requests, settings cleanup and replacement.');
 } finally {
   await context?.close();
   await rm(profile, { recursive: true, force: true });

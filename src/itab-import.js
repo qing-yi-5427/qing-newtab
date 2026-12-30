@@ -150,7 +150,7 @@ async function localBookmarkDestination(api) {
     const [root] = await api.getTree();
     bar = root?.children?.find(node => !node.url) || root;
   }
-  if (!bar?.id) throw new Error('找不到收藏夹栏');
+  if (!bar?.id) throw new Error('找不到书签栏');
   const children = bar.children || await api.getChildren(bar.id);
   const folder = children.find((node) => !node.url && String(node.title || '').toLowerCase() === 'local');
   const links = folder ? await api.getChildren(folder.id) : [];

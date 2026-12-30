@@ -1,4 +1,4 @@
-/** Exercise the real file chooser, native modal, bookmark API, and folder launch in an isolated Edge profile. */
+/** Exercise the real file chooser, native modal, bookmark API, and folder launch in an isolated browser profile. */
 import assert from 'node:assert/strict';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -17,7 +17,7 @@ try {
   });
   await context.route(/^https?:/, route => route.abort());
   const page = await context.newPage();
-  await page.goto('edge://newtab/');
+  await page.goto('chrome://newtab/');
   assert.equal(await page.locator('#home-customize').count(), 0);
   const file = {
     name: 'itab.json', mimeType: 'application/json',
@@ -68,7 +68,7 @@ try {
   await launch.click();
   await page.waitForFunction(async n => (await chrome.tabs.query({})).length >= n + 2, before);
   assert.deepEqual(await page.evaluate(async () => (await chrome.storage.local.get('nt_shortcuts')).nt_shortcuts), saved);
-  console.log('Edge iTab migration, keyboard entry, repeated imports, bookmarks and folder launch passed.');
+  console.log('iTab migration, keyboard entry, repeated imports, bookmarks and folder launch passed.');
 } finally {
   await context?.close();
   await rm(profile, { recursive: true, force: true });

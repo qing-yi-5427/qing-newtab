@@ -59,6 +59,7 @@ import {
 import { importLocalBookmarks, isLocalNetworkUrl, parseITabBackup } from '../src/itab-import.js';
 import { WEB_CHAT_PROVIDERS, webChatProvider } from '../src/web-chat.js';
 import { historyItems, rankLocalItems } from '../src/local-search.js';
+import { BROWSER_PAGES, browserPageUrl, isEdgeBrowser } from '../src/browser-pages.js';
 
 // ---------------------------------------------------------------------------
 // favicon.js
@@ -214,6 +215,28 @@ test('SEARCH_ENGINES.custom rejects executable URL schemes', () => {
     SEARCH_ENGINES.custom.build('safe query', 'javascript:alert(%s)'),
     'https://www.google.com/search?q=safe%20query'
   );
+});
+
+test('browser detection prefers brand hints and supports older and headless browsers', () => {
+  const brands = [{ brand: 'Chromium' }, { brand: 'Microsoft Edge' }];
+  assert.equal(isEdgeBrowser({ userAgentData: { brands } }), true);
+  assert.equal(isEdgeBrowser({ userAgentData: { brands: [{ brand: 'Google Chrome' }] } }), false);
+  assert.equal(isEdgeBrowser({ userAgent: 'Chrome/132.0 Safari/537.36 Edg/132.0' }), true);
+  assert.equal(isEdgeBrowser({ userAgent: 'HeadlessChrome/132.0 Safari/537.36' }), false);
+  assert.equal(isEdgeBrowser(undefined), false);
+});
+
+test('browser tool aliases preserve search parameters and exclude unrelated addresses', () => {
+  const suffix = '?q=Mixed%20Case#Section';
+  assert.equal(browserPageUrl('edge://history/all' + suffix), BROWSER_PAGES.history.url + suffix);
+  assert.equal(browserPageUrl('chrome://history/'), BROWSER_PAGES.history.url);
+  assert.equal(browserPageUrl('edge://downloads'), BROWSER_PAGES.downloads.url);
+  assert.equal(browserPageUrl('chrome://bookmarks/'), browserPageUrl('edge://favorites/'));
+  assert.equal(browserPageUrl('edge://favorites/'), BROWSER_PAGES.favorites.url);
+  assert.equal(browserPageUrl('CHROME://EXTENSIONS'), BROWSER_PAGES.extensions.url);
+  for (const value of ['https://example.org/edge://history', 'chrome://bookmarks.example/', 'edge://settings/', 'history']) {
+    assert.equal(browserPageUrl(value), '');
+  }
 });
 
 test('local search ranks exact shortcut names before bookmark URL matches', () => {

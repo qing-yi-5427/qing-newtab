@@ -2,6 +2,7 @@
 
 import * as storage from './storage.js';
 import * as state from './state.js';
+import { browserPageUrl, openBrowserPage } from './browser-pages.js';
 import {
   cachedFaviconSources,
   faviconCacheKey,
@@ -198,9 +199,19 @@ function renderBookmark(node, iconMode, parentId, index, cachedSources) {
   link.dataset.bookmarkTitle = node.title || '';
   link.title = node.title || node.url;
   link.setAttribute('role', 'listitem');
-  link.addEventListener('click', (event) => {
-    if (Date.now() < suppressBookmarkClickUntil) event.preventDefault();
-  });
+  const toolUrl = browserPageUrl(node.url);
+  function activate(event) {
+    if (Date.now() < suppressBookmarkClickUntil) {
+      event.preventDefault();
+      return;
+    }
+    if (!toolUrl || event.button > 1) return;
+    event.preventDefault();
+    const background = event.button === 1 || event.ctrlKey || event.metaKey;
+    void openBrowserPage(toolUrl, { newTab: background || event.shiftKey, active: !background || event.shiftKey });
+  }
+  link.addEventListener('click', activate);
+  if (toolUrl) link.addEventListener('auxclick', activate);
   enableBookmarkDragging(link, {
     type: 'bookmark',
     id: node.id,

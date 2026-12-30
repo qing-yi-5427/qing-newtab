@@ -1,4 +1,4 @@
-/** Isolated Edge regression for paged icons, native bookmark moves and search. */
+/** Isolated browser regression for paged icons, native bookmark moves and search. */
 import assert from 'node:assert/strict';
 import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import os from 'node:os';
@@ -44,7 +44,7 @@ try {
     return folder.id;
   });
   const page = await context.newPage();
-  await page.goto('edge://newtab/');
+  await page.goto('chrome://newtab/');
   await page.waitForFunction(() => document.querySelector('.bm-link img.site-icon')?.naturalWidth === 128);
   const grid = page.locator('#shortcuts-grid');
   await page.waitForFunction(() => document.querySelectorAll('#shortcuts-grid img.site-icon').length === 48);
@@ -95,7 +95,7 @@ try {
     document.getElementById('search-form').requestSubmit();
   });
   await page.waitForURL('https://www.bing.com/search?q=fresh%20query');
-  console.log('Passed Edge regressions for cold and paged icons, bookmark paging, forward drag, hidden updates and local pinyin/Enter.');
+  console.log('Passed browser regressions for cold and paged icons, bookmark paging, forward drag, hidden updates and local pinyin/Enter.');
 } finally {
   await context?.close();
   await rm(profile, { recursive: true, force: true });
